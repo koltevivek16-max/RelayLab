@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RelayLab · Delivery console</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header><nav><b><i>↯</i> RelayLab</b><span>Delivery console</span><small id="status">Connecting</small></nav></header>
+<main><div class="eyebrow">WEBHOOK RELIABILITY LAB</div><h1>What if the reply never arrives?</h1>
+<p>Send a test order, interrupt delivery and follow the retry all the way to the shop.</p>
+<form id="send"><label>Failure scenario<select id="mode">
+<option value="lost">Lost confirmation</option><option value="flaky">Two temporary failures</option><option value="offline">Shop offline</option><option value="healthy">Healthy delivery</option></select></label>
+<label>Order value (₹)<input type="number" min="1" max="1000000" value="1499" required id="amount"></label>
+<button>Send order ↗</button><button type="button" class="alt" id="duplicate" disabled>Resend same key</button></form>
+<div id="hint"></div><div role="status" id="notice"></div>
+<section id="metrics"></section>
+<article><div class="panel"><h2>Delivery log <select aria-label="Filter deliveries" id="filter"><option value="">All events</option><option value="active">In flight</option><option value="delivered">Delivered</option><option value="dead">Dead letters</option></select></h2>
+<div id="events"></div></div>
+<div class="panel"><h2>Event trace</h2><div id="trace"></div></div></article>
+<footer>LOCAL SANDBOX &nbsp; / &nbsp; Synthetic orders only &nbsp; · &nbsp; Latest 100 events &nbsp; · &nbsp; All-time totals</footer>
+</main></body></html>

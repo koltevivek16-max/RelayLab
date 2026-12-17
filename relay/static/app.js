@@ -1,0 +1,84 @@
+const $ = id => document.getElementById(id);
+const names = {lost:'Lost confirmation', flaky:'Temporary failure', offline:'Shop offline', healthy:'Healthy'};
+const hints = {
+  lost:'The shop saves the order, then disconnects. A retry should leave just one order.',
+  flaky:'The first two attempts return HTTP 503. The third should succeed.',
+  offline:'After four failed attempts, restore the shop and replay the dead letter from its trace.',
+  healthy:'The shop should acknowledge the first attempt.'
+};
+let selected = '', last, summary, generation = 0;
+const money = n => '₹' + n.toLocaleString('en-IN');
+const active = state => ['queued','sending','retry'].includes(state);
+async function api(path, data, key) {
+  const opts = data ? {method:'POST', headers:{'Content-Type':'application/json',
+    ...(key ? {'Idempotency-Key':key} : {})}, body:JSON.stringify(data)} : {};
+  const response = await fetch('/api/events'+path,opts);
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  return result;
+}
+function render() {
+  const {events,counts:c,orders} = summary;
+  const filter = $('filter').value;
+  const rows = events.filter(e => !filter || (filter==='active' ? active(e.state) : e.state===filter));
+  const metrics = {'In flight':(c.queued||0)+(c.sending||0)+(c.retry||0),
+    Delivered:c.delivered||0,'Dead letters':c.dead||0,'Orders recorded':orders};
+  $('metrics').innerHTML = Object.entries(metrics).map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join('');
+  const html = rows.map(e=>`<button data-id="${e.id}" class="row ${selected===e.id?'selected':''}">
+    <span>${names[e.mode]}<small>#${e.id.slice(0,8)}</small></span>
+    <span>${money(e.amount)}<small>Attempts · ${e.attempts}</small></span>
+    <span class="tag ${e.state}">${e.state}</span></button>`).join('') ||
+    '<div class="empty">'+(events.length?'No matches in the latest 100 events.':'Send your first order to start the log.')+'</div>';
+  if ($('events').innerHTML !== html) $('events').innerHTML = html;
+}
+async function refresh() {
+  const gen = ++generation;
+  try {
+    const next = await api('');
+    if (gen !== generation) return;
+    summary = next;
+    selected ||= next.events[0]?.id;
+    render();
+    const e = selected && await api('/'+selected);
+    if (gen !== generation) return;
+    $('status').textContent = '● Local server online';
+    const trace = !e ? '<div class="empty">Select an order to inspect each attempt.</div>' :
+      `<code>${e.id}</code><p>${money(e.amount)} · Shop records ${e.recorded} · Replays ${e.cycle}</p>` +
+      (e.state==='dead'?`<button id="replay" data-event="${e.id}">Restore shop &amp; replay</button>`:'') +
+      e.trace.map(t=>`<div class="step"><time>+${(t.at-e.created).toFixed(3)}s</time>${t.action}</div>`).join('');
+    if ($('trace').innerHTML !== trace) $('trace').innerHTML = trace;
+  } catch(err) {
+    if (gen===generation) $('status').textContent='Offline · retrying';
+  }
+}
+async function submit(repeat) {
+  if (!repeat) last = {data:{mode:$('mode').value,amount:Number($('amount').value)},key:crypto.randomUUID()};
+  $('duplicate').disabled=false;
+  try {
+    const result=await api('',last.data,last.key);
+    selected=result.id;
+    $('filter').value='';
+    $('notice').textContent=result.fresh?'':'Same key recognized. No new event was queued.';
+    refresh();
+  } catch(err) { $('notice').textContent=err.message; }
+}
+$('send').onsubmit=e=>{e.preventDefault();submit(false);};
+$('duplicate').onclick=()=>submit(true);
+$('mode').onchange=()=>{$('hint').textContent=hints[$('mode').value];};
+$('mode').onchange();
+$('filter').onchange=()=>{if(summary) render();};
+$('events').onclick=e=>{
+  const row=e.target.closest('[data-id]');
+  if(row){selected=row.dataset.id;refresh();}
+};
+$('trace').onclick=async e=>{
+  if(e.target.id!=='replay') return;
+  try {
+    await api('/'+e.target.dataset.event+'/replay',{});
+    $('notice').textContent='';
+    $('filter').value='';
+    refresh();
+  } catch(err){$('notice').textContent=err.message;}
+};
+refresh();
+setInterval(refresh,750);
