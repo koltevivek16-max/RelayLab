@@ -1,5 +1,7 @@
 # RelayLab
 
+[Render deployment guide](docs/render.md) · [Deploy to Render](https://render.com/deploy?repo=https://github.com/koltevivek16-max/RelayLab)
+
 [![Reliability checks](https://github.com/koltevivek16-max/RelayLab/actions/workflows/test.yml/badge.svg)](https://github.com/koltevivek16-max/RelayLab/actions/workflows/test.yml)
 
 [Operator guide](docs/operations.md) · [Architecture](docs/design.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)

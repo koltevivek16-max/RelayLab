@@ -28,7 +28,7 @@ class Submission(BaseModel):
     mode: Literal['healthy','lost','flaky','offline','rejected']
 
 
-def create_app(store, cache, password, *, limit=120):
+def create_app(store, cache, password, *, limit=120, public_status=False):
     if len(password) < 24 or not password.isascii():
         raise ValueError('Set an ASCII operator password of at least 24 characters')
     security = HTTPBasic()
@@ -78,6 +78,9 @@ def create_app(store, cache, password, *, limit=120):
             if not size.isdigit() or len(size)>5 or int(size)>4096 or 'transfer-encoding' in request.headers:
                 return JSONResponse({'error':'Expected at most 4096 bytes'},413)
         response = await call_next(request)
+        if public_status:
+            response.headers['Strict-Transport-Security'] = 'max-age=86400'
+            response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Content-Security-Policy'] = "default-src 'self'; frame-ancestors 'none'"
         response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -99,18 +102,46 @@ def create_app(store, cache, password, *, limit=120):
     def health():
         return {'status':'ok'}
 
-    @app.get('/ready')
-    def ready():
+    def checks():
+        workers = app.state.lab.workers
+        result = dict(database=False, cache=False,
+                      workers=bool(workers) and all(t.is_alive() for t in workers))
         try:
             with store.transaction(False) as db:
-                db.execute('SELECT 1')
-            if not cache.ping() or not all(t.is_alive() for t in app.state.lab.workers):
-                raise RuntimeError()
+                db.execute('SELECT 1 FROM events LIMIT 1')
+            result['database'] = True
         except Exception:
-            raise HTTPException(503,'Dependency unavailable') from None
+            pass
+        try:
+            result['cache'] = bool(cache.ping())
+        except Exception:
+            pass
+        return result
+
+    @app.get('/ready')
+    def ready():
+        if not all(checks().values()):
+            raise HTTPException(503,'Dependency unavailable')
         return {'status':'ready'}
 
-    @app.get('/', include_in_schema=False)
+    if public_status:
+        @app.get('/', include_in_schema=False)
+        def overview():
+            return FileResponse(STATIC/'status.html')
+
+        @app.get('/status.json', include_in_schema=False)
+        def status():
+            return checks()
+
+        @app.get('/status.css', include_in_schema=False)
+        def status_css():
+            return FileResponse(STATIC/'style.css')
+
+        @app.get('/status.js', include_in_schema=False)
+        def status_js():
+            return FileResponse(STATIC/'status.js',media_type='text/javascript')
+
+    @app.get('/console' if public_status else '/', include_in_schema=False)
     def index(_=Depends(operator)):
         return FileResponse(STATIC/'index.html')
 
@@ -165,4 +196,5 @@ def factory():
     from redis import Redis
     from .postgres import PostgresStore
     cache = Redis.from_url(os.environ['REDIS_URL'], socket_timeout=2, socket_connect_timeout=2)
-    return create_app(PostgresStore(os.environ['DATABASE_URL']),cache,os.environ['OPERATOR_PASSWORD'])
+    return create_app(PostgresStore(os.environ['DATABASE_URL']),cache,os.environ['OPERATOR_PASSWORD'],
+                      public_status=os.getenv('PUBLIC_STATUS') == '1')

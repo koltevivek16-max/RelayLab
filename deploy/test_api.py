@@ -65,3 +65,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/health').status_code,200)
         self.assertEqual(self.send().status_code,503)
         self.assertEqual(self.client.get('/api/events').json()['events'],[])
+
+    def test_public_status_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp)/'preview.sqlite')
+            cache = Cache()
+            with TestClient(create_app(store,cache,self.password,public_status=True)) as client:
+                for path in ('/', '/status.css', '/status.js'):
+                    self.assertEqual(client.get(path).status_code,200)
+                self.assertEqual(client.get('/status.json').json(),
+                                 dict(database=True, cache=True, workers=True))
+                for path in ('/console','/api/events','/metrics','/app.js'):
+                    self.assertEqual(client.get(path).status_code,401)
+                self.assertEqual(client.get('/console',auth=('operator',self.password)).status_code,200)
+                cache.online = False
+                self.assertFalse(client.get('/status.json').json()['cache'])
+                self.assertEqual(client.get('/ready').status_code,503)

@@ -1,0 +1,36 @@
+services:
+  - type: keyvalue
+    name: relaylab-cache
+    region: singapore
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+  - type: web
+    name: relaylab
+    runtime: docker
+    region: singapore
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /ready
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: PUBLIC_STATUS
+        value: "1"
+      - key: OPERATOR_PASSWORD
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: relaylab-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: relaylab-cache
+          type: keyvalue
+          property: connectionString
+databases:
+  - name: relaylab-db
+    region: singapore
+    plan: free
+    postgresMajorVersion: "17"
+    ipAllowList: []

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RelayLab · Service status</title><link rel="stylesheet" href="/status.css"></head>
+<body><header><nav><b><i>↯</i> RelayLab</b><span>Webhook delivery</span><small>Service status</small></nav></header>
+<main><div class="eyebrow">RELIABILITY LAB</div>
+<h1>One order. Two delivery attempts.</h1>
+<p>What happens when the shop saves an order but the response gets lost? RelayLab retries the delivery and uses the event ID to prevent a duplicate order.</p>
+<section class="checks" aria-label="Dependency checks">
+<div>PostgreSQL<strong id="database">Checking…</strong></div>
+<div>Redis<strong id="cache">Checking…</strong></div>
+<div>Workers<strong id="workers">Checking…</strong></div>
+</section>
+<p role="status" id="summary">Checking service readiness…</p>
+<div class="links"><button id="check">Check again</button>
+<a href="/console">Operator sign-in ↗</a>
+<a href="https://github.com/koltevivek16-max/RelayLab" rel="noreferrer">Source and setup ↗</a></div>
+<footer>Synthetic orders only. The delivery log and replay controls require an operator account.</footer>
+</main><script src="/status.js"></script></body></html>
