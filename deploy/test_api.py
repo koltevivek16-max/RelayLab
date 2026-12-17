@@ -81,3 +81,23 @@ class ApiTests(unittest.TestCase):
                 cache.online = False
                 self.assertFalse(client.get('/status.json').json()['cache'])
                 self.assertEqual(client.get('/ready').status_code,503)
+
+    def test_example_is_fixed_and_survives_restart(self):
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp)/'sample.sqlite')
+            private, _ = store.submit('private','healthy',999)
+            for _ in range(2):
+                with TestClient(create_app(store,Cache(),self.password,public_status=True)) as client:
+                    end = time.monotonic()+7
+                    while time.monotonic()<end:
+                        response = client.get('/example.json',params={'id':private})
+                        sample = response.json()
+                        if sample['state']=='delivered':
+                            break
+                        time.sleep(.1)
+                    self.assertNotIn(private,response.text)
+                    self.assertEqual(set(sample),{'attempts','records','state','trace'})
+                    self.assertEqual((sample['attempts'],sample['records']),(2,1))
+                    self.assertIn('Duplicate ignored',[s['action'] for s in sample['trace']])
+                    self.assertEqual(store.snapshot()['orders'],2)

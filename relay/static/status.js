@@ -20,3 +20,29 @@ async function verify() {
 }
 button.onclick = verify;
 verify();
+
+async function example(remaining=5) {
+  const result = document.getElementById('sample-result');
+  const list = document.getElementById('timeline');
+  try {
+    const response = await fetch('/example.json',{signal:AbortSignal.timeout(12000)});
+    if (!response.ok) throw Error('Unavailable');
+    const sample = await response.json();
+    result.textContent = sample.attempts+' attempts · '+sample.records+' shop record'+
+      (sample.records===1?'':'s')+' · '+sample.state;
+    list.replaceChildren();
+    for (const step of sample.trace) {
+      const item = document.createElement('li');
+      const stamp = document.createElement('time');
+      stamp.textContent = '+'+(step.ms/1000).toFixed(3)+'s';
+      item.append(stamp, document.createTextNode(step.action));
+      list.append(item);
+    }
+    if (remaining && !['delivered','dead'].includes(sample.state)) {
+      setTimeout(()=>example(remaining-1),1200);
+    }
+  } catch {
+    result.textContent = 'Trace temporarily unavailable. Reload to retry.';
+  }
+}
+example();

@@ -38,6 +38,9 @@ def create_app(store, cache, password, *, limit=120, public_status=False):
         with Lab(store=store) as lab:
             server = threading.Thread(target=lab.serve_forever, daemon=True)
             server.start()
+            # A reserved, non-API key makes this a single synthetic order across restarts.
+            if public_status:
+                app.state.example, _ = store.submit('system:lost-ack:v1','lost',1499)
             lab.start_workers()
             app.state.lab = lab
             try:
@@ -132,6 +135,17 @@ def create_app(store, cache, password, *, limit=120, public_status=False):
         @app.get('/status.json', include_in_schema=False)
         def status():
             return checks()
+
+        @app.get('/example.json', include_in_schema=False)
+        def example():
+            row = store.snapshot(app.state.example)
+            if not row:
+                raise HTTPException(503,'Example unavailable')
+            # Only this server-selected diagnostic is visible. No IDs or payloads.
+            return {'attempts':row['attempts'], 'records':row['recorded'],
+                    'state':row['state'], 'trace':[
+                        {'ms':round((step['at']-row['created'])*1000),'action':step['action']}
+                        for step in row['trace']]}
 
         @app.get('/status.css', include_in_schema=False)
         def status_css():

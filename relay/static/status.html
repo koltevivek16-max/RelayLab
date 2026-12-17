@@ -5,6 +5,9 @@
 <main><div class="eyebrow">RELIABILITY LAB</div>
 <h1>One order. Two delivery attempts.</h1>
 <p>What happens when the shop saves an order but the response gets lost? RelayLab retries the delivery and uses the event ID to prevent a duplicate order.</p>
+<div class="sample"><h2>Lost confirmation · ₹1,499 test order</h2>
+<div id="sample-result" role="status">Reading the saved delivery trace…</div>
+<ol id="timeline"></ol></div>
 <section class="checks" aria-label="Dependency checks">
 <div>PostgreSQL<strong id="database">Checking…</strong></div>
 <div>Redis<strong id="cache">Checking…</strong></div>
@@ -14,5 +17,5 @@
 <div class="links"><button id="check">Check again</button>
 <a href="/console">Operator sign-in ↗</a>
 <a href="https://github.com/koltevivek16-max/RelayLab" rel="noreferrer">Source and setup ↗</a></div>
-<footer>Synthetic orders only. The delivery log and replay controls require an operator account.</footer>
+<footer>Synthetic orders only. Other delivery logs and replay controls require an operator account.</footer>
 </main><script src="/status.js"></script></body></html>

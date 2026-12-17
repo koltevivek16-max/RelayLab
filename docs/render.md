@@ -14,3 +14,7 @@ Check [Render's Free plan](https://render.com/docs/free) and the workspace's Bil
 4. Watch workspace usage and expiry. To remove the preview, delete its web service and, after preserving any required records, its dedicated Key Value instance and database. Never delete unrelated resources.
 
 The receiver remains internal. Do not send real merchant data. For sustained deployment see [the operating guide](operations.md) and [security limits](../SECURITY.md).
+
+## Public demonstration data
+
+When PUBLIC_STATUS is enabled, startup submits a synthetic ₹1,499 order with a reserved idempotency key. This is a single saved example across restarts. Its attempts and order count contribute to the operator totals. The read-only /example.json route selects that event on the server and exposes only relative times, actions, delivery state and counts. It accepts no event selector. A page reload reads the saved trace and does not enqueue work.
