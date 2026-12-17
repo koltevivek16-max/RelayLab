@@ -1,0 +1,67 @@
+import secrets
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from relay.api import create_app
+from relay.store import Store
+
+
+class Cache:
+    count = 0
+    online = True
+
+    def ping(self):
+        return self.online
+
+    def eval(self, *args):
+        if not self.online:
+            raise ConnectionError()
+        self.count += 1
+        return self.count, 50
+
+    def close(self):
+        pass
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = Cache()
+        self.store = Store(Path(tmp.name)/'local.sqlite')
+        self.password = secrets.token_hex(24)
+        self.client = self.enterContext(TestClient(create_app(self.store,self.cache,self.password,limit=3)))
+        self.client.auth = ('operator',self.password)
+
+    def send(self, amount=100, **headers):
+        return self.client.post('/api/events',json={'mode':'lost','amount':amount},
+                                headers={'Idempotency-Key':'test',**headers})
+
+    def test_access(self):
+        for route in ('/', '/api/events','/metrics','/app.js'):
+            self.assertEqual(self.client.get(route,auth=None).status_code,401)
+            self.assertEqual(self.client.get(route,auth=('operator','wrong')).status_code,401)
+            self.assertEqual(self.client.get(route).status_code,200)
+        self.assertEqual(self.client.get('/shop').status_code,404)
+        self.assertEqual(self.client.get('/ready',auth=None).status_code,200)
+        self.assertEqual(self.send(**{'Sec-Fetch-Site':'cross-site'}).status_code,403)
+        self.assertEqual(self.send(True).status_code,400)
+        self.assertEqual(self.send('5'*5000).status_code,413)
+
+    def test_limits(self):
+        self.assertEqual(self.send().status_code,201)
+        self.assertEqual(self.send().status_code,200)
+        self.assertEqual(self.send(200).status_code,409)
+        denied = self.send()
+        self.assertEqual(denied.status_code,429)
+        self.assertEqual(denied.headers['Retry-After'],'50')
+
+    def test_outage(self):
+        self.cache.online = False
+        self.assertEqual(self.client.get('/ready').status_code,503)
+        self.assertEqual(self.client.get('/health').status_code,200)
+        self.assertEqual(self.send().status_code,503)
+        self.assertEqual(self.client.get('/api/events').json()['events'],[])

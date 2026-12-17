@@ -135,8 +135,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Lab(ThreadingHTTPServer):
-    def __init__(self, path, port=0):
-        self.store = Store(path)
+    def __init__(self, path=None, port=0, *, store=None):
+        self.store = store if store is not None else Store(path)
         self.secret = secrets.token_bytes(32)
         self.stop = threading.Event()
         self.workers = []

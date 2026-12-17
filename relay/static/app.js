@@ -14,7 +14,7 @@ async function api(path, data, key) {
     ...(key ? {'Idempotency-Key':key} : {})}, body:JSON.stringify(data)} : {};
   const response = await fetch('/api/events'+path,opts);
   const result = await response.json();
-  if (!response.ok) throw Error(result.error);
+  if (!response.ok) throw Error(result.error || result.detail || 'Request failed');
   return result;
 }
 function render() {
@@ -41,7 +41,7 @@ async function refresh() {
     render();
     const e = selected && await api('/'+selected);
     if (gen !== generation) return;
-    $('status').textContent = '● Local server online';
+    $('status').textContent = '● Server online';
     const trace = !e ? '<div class="empty">Select an order to inspect each attempt.</div>' :
       `<code>${e.id}</code><p>${money(e.amount)} · Shop records ${e.recorded} · Replays ${e.cycle}</p>` +
       (e.state==='dead'?`<button id="replay" data-event="${e.id}">Restore shop &amp; replay</button>`:'') +

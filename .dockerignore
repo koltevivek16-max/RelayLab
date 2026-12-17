@@ -1,0 +1,6 @@
+**
+!requirements.txt
+!relay/
+!relay/**
+**/__pycache__/
+**/*.sqlite*

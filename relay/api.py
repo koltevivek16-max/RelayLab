@@ -1,0 +1,168 @@
+"""Authenticated operator console. The demo receiver stays on a private loopback port."""
+import os
+import secrets
+import sqlite3
+import threading
+from contextlib import asynccontextmanager
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel, ConfigDict, Field
+
+from .server import Lab, STATIC
+from .store import Conflict
+
+BUDGET = """
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('EXPIRE', KEYS[1], 60) end
+return {n, redis.call('TTL', KEYS[1])}
+"""
+
+
+class Submission(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    amount: int = Field(strict=True, ge=1, le=1000000)
+    mode: Literal['healthy','lost','flaky','offline']
+
+
+def create_app(store, cache, password, *, limit=120):
+    if len(password) < 24 or not password.isascii():
+        raise ValueError('Set an ASCII operator password of at least 24 characters')
+    security = HTTPBasic()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        with Lab(store=store) as lab:
+            server = threading.Thread(target=lab.serve_forever, daemon=True)
+            server.start()
+            lab.start_workers()
+            app.state.lab = lab
+            try:
+                yield
+            finally:
+                lab.stop.set()
+                lab.shutdown()
+                server.join()
+        cache.close()
+        if hasattr(store, 'pool'):
+            store.pool.close()
+
+    app = FastAPI(title='RelayLab', version='2.0.0', lifespan=lifespan,
+                  docs_url=None, redoc_url=None)
+
+    def operator(credentials: HTTPBasicCredentials = Depends(security)):
+        user_ok = secrets.compare_digest(credentials.username, 'operator')
+        pass_ok = secrets.compare_digest(credentials.password, password)
+        if not (user_ok and pass_ok):
+            raise HTTPException(401, 'Invalid credentials', headers={'WWW-Authenticate':'Basic'})
+
+    def write_access(_=Depends(operator)):
+        try:
+            used, ttl = cache.eval(BUDGET, 1, 'relay:operator:writes')
+        except Exception:
+            raise HTTPException(503, 'Rate limiter unavailable') from None
+        if used > limit:
+            raise HTTPException(429, 'Write limit exceeded', headers={'Retry-After':str(max(1,ttl))})
+
+    @app.middleware('http')
+    async def guard(request: Request, call_next):
+        if request.method == 'POST':
+            if request.headers.get('sec-fetch-site') in ('cross-site','same-site'):
+                return JSONResponse({'error':'Use same origin'},403)
+            if request.headers.get('content-type','').split(';')[0].strip() != 'application/json':
+                return JSONResponse({'error':'Use application/json'},415)
+            size = request.headers.get('content-length','')
+            if not size.isdigit() or len(size)>5 or int(size)>4096 or 'transfer-encoding' in request.headers:
+                return JSONResponse({'error':'Expected at most 4096 bytes'},413)
+        response = await call_next(request)
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Content-Security-Policy'] = "default-src 'self'; frame-ancestors 'none'"
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request, exc):
+        return JSONResponse({'error':'Invalid request'},400)
+
+    @app.exception_handler(Conflict)
+    async def conflict(request, exc):
+        return JSONResponse({'error':str(exc)},409)
+
+    @app.exception_handler(sqlite3.Error)
+    async def unavailable(request, exc):
+        return JSONResponse({'error':'Database unavailable'},503)
+
+    @app.get('/health')
+    def health():
+        return {'status':'ok'}
+
+    @app.get('/ready')
+    def ready():
+        try:
+            with store.transaction(False) as db:
+                db.execute('SELECT 1')
+            if not cache.ping() or not all(t.is_alive() for t in app.state.lab.workers):
+                raise RuntimeError()
+        except Exception:
+            raise HTTPException(503,'Dependency unavailable') from None
+        return {'status':'ready'}
+
+    @app.get('/', include_in_schema=False)
+    def index(_=Depends(operator)):
+        return FileResponse(STATIC/'index.html')
+
+    @app.get('/app.js', include_in_schema=False)
+    def javascript(_=Depends(operator)):
+        return FileResponse(STATIC/'app.js', media_type='text/javascript')
+
+    @app.get('/style.css', include_in_schema=False)
+    def stylesheet(_=Depends(operator)):
+        return FileResponse(STATIC/'style.css')
+
+    @app.post('/api/events',status_code=201,responses={200:{'description':'Existing event'}})
+    def submit(item: Submission, response: Response,
+               idempotency_key: Annotated[str, Header(pattern=r'^[a-zA-Z0-9_-]{1,80}$')],
+               _=Depends(write_access)):
+        uid, fresh = store.submit(idempotency_key,item.mode,item.amount)
+        if not fresh:
+            response.status_code = 200
+        return {'id':uid,'fresh':fresh}
+
+    @app.get('/api/events')
+    def events(_=Depends(operator)):
+        return store.snapshot()
+
+    @app.get('/api/events/{uid}')
+    def event(uid: str, _=Depends(operator)):
+        row = store.snapshot(uid)
+        if not row:
+            raise HTTPException(404,'Event not found')
+        return row
+
+    @app.post('/api/events/{uid}/replay',status_code=202)
+    def replay(uid: str, _=Depends(write_access)):
+        store.replay(uid)
+        return {'queued':True}
+
+    @app.get('/metrics',response_class=PlainTextResponse)
+    def metrics(_=Depends(operator)):
+        values = store.metrics()
+        states = values.pop('states')
+        lines = ['# TYPE relay_events gauge']
+        for state in ('queued','retry','sending','delivered','dead'):
+            lines.append(f'relay_events{{state="{state}"}} {states.get(state,0)}')
+        for name, value in values.items():
+            lines.extend([f'# TYPE relay_{name} gauge', f'relay_{name} {value}'])
+        return '\n'.join(lines)+'\n'
+
+    return app
+
+
+def factory():
+    from redis import Redis
+    from .postgres import PostgresStore
+    cache = Redis.from_url(os.environ['REDIS_URL'], socket_timeout=2, socket_connect_timeout=2)
+    return create_app(PostgresStore(os.environ['DATABASE_URL']),cache,os.environ['OPERATOR_PASSWORD'])

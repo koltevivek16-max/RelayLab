@@ -16,6 +16,10 @@ class Conflict(Exception):
 
 
 class Store:
+    claim_lock = ""
+    amount_sql = "json_extract(body,'$.amount')"
+    recorded_sql = "EXISTS(SELECT 1 FROM orders WHERE event=events.id)"
+
     def __init__(self, path, clock=time.time):
         self.path = path
         self.clock = clock
@@ -54,16 +58,17 @@ class Store:
         if mode not in MODES or type(amount) is not int or not 1 <= amount <= 1000000:
             raise ValueError('Invalid scenario or order amount')
         with self.transaction() as db:
-            old = db.execute('SELECT * FROM events WHERE idem=?', (key,)).fetchone()
-            if old:
-                if json.loads(old['body'])['amount'] != amount or old['mode'] != mode:
-                    raise Conflict('Key already used for a different request')
-                return old['id'], False
             uid = uuid.uuid4().hex
             body = json.dumps(dict(id=uid, amount=amount, currency='INR', type='order.created'))
             now = self.clock()
-            db.execute("""INSERT INTO events(id,idem,body,mode,state,created,due)
-                          VALUES(?,?,?,?,'queued',?,?)""", (uid, key, body, mode, now, now))
+            inserted = db.execute("""INSERT INTO events(id,idem,body,mode,state,created,due)
+                          VALUES(?,?,?,?,'queued',?,?) ON CONFLICT(idem) DO NOTHING""",
+                          (uid, key, body, mode, now, now))
+            if not inserted.rowcount:
+                old = db.execute('SELECT * FROM events WHERE idem=?', (key,)).fetchone()
+                if json.loads(old['body'])['amount'] != amount or old['mode'] != mode:
+                    raise Conflict('Key already used for a different request')
+                return old['id'], False
             self.record(db, uid, 'Accepted into durable queue')
             return uid, True
 
@@ -71,7 +76,7 @@ class Store:
         with self.transaction() as db:
             now = self.clock()
             row = db.execute("""SELECT * FROM events WHERE state IN ('queued','retry','sending')
-                                AND due<=? ORDER BY due,created LIMIT 1""", (now,)).fetchone()
+                                AND due<=? ORDER BY due,created LIMIT 1""" + self.claim_lock, (now,)).fetchone()
             if not row:
                 return
             job = dict(row)
@@ -112,13 +117,15 @@ class Store:
     def receive(self, body):
         uid = json.loads(body)['id']
         with self.transaction() as db:
-            old = db.execute('SELECT body FROM orders WHERE event=?', (uid,)).fetchone()
-            if old and old['body'] != body:
-                raise Conflict('Payload changed')
-            if not old:
-                db.execute('INSERT INTO orders VALUES(?,?,?)', (uid, body, self.clock()))
-            self.record(db, uid, 'Duplicate ignored' if old else 'Shop recorded order')
-            return not old
+            result = db.execute("""INSERT INTO orders VALUES(?,?,?)
+                                  ON CONFLICT(event) DO NOTHING""", (uid, body, self.clock()))
+            fresh = bool(result.rowcount)
+            if not fresh:
+                old = db.execute('SELECT body FROM orders WHERE event=?', (uid,)).fetchone()
+                if old['body'] != body:
+                    raise Conflict('Payload changed')
+            self.record(db, uid, 'Shop recorded order' if fresh else 'Duplicate ignored')
+            return fresh
 
     def replay(self, uid):
         with self.transaction() as db:
@@ -130,16 +137,31 @@ class Store:
 
     def snapshot(self, uid=None):
         with self.transaction(False) as db:
-            counts = dict(db.execute('SELECT state,count(*) FROM events GROUP BY state'))
-            orders = db.execute('SELECT count(*) FROM orders').fetchone()[0]
-            query = """SELECT id,mode,state,created,due,attempts,cycle,
-                       json_extract(body,'$.amount') amount,
-                       EXISTS(SELECT 1 FROM orders WHERE event=events.id) recorded FROM events """
+            query = f"""SELECT id,mode,state,created,due,attempts,cycle,
+                       {self.amount_sql} amount, {self.recorded_sql} recorded FROM events """
             if uid:
                 row = db.execute(query + 'WHERE id=?', (uid,)).fetchone()
                 if not row:
                     return None
                 trace = db.execute('SELECT at,action FROM history WHERE event=? ORDER BY seq', (uid,))
                 return dict(row, trace=list(map(dict, trace)))
+            counts = {r['state']: r['n'] for r in db.execute(
+                'SELECT state,count(*) AS n FROM events GROUP BY state')}
+            orders = db.execute('SELECT count(*) AS n FROM orders').fetchone()['n']
             rows = db.execute(query + 'ORDER BY created DESC LIMIT 100')
             return dict(counts=counts, orders=orders, events=list(map(dict, rows)))
+
+    def metrics(self):
+        with self.transaction(False) as db:
+            states = {row['state']: row['n'] for row in db.execute(
+                'SELECT state, count(*) AS n FROM events GROUP BY state')}
+            oldest = db.execute("""SELECT min(created) AS oldest FROM events
+                                  WHERE state IN ('queued','retry','sending')""").fetchone()['oldest']
+            stats = db.execute("""SELECT count(*) AS total,
+                count(CASE WHEN action='Duplicate ignored' THEN 1 END) AS duplicates,
+                count(CASE WHEN action LIKE 'Attempt %' THEN 1 END) AS attempts
+                FROM history""").fetchone()
+            orders = db.execute('SELECT count(*) AS n FROM orders').fetchone()['n']
+            return dict(states=states, orders=orders, attempts=stats['attempts'],
+                        duplicates=stats['duplicates'],
+                        oldest_seconds=0 if oldest is None else max(0, self.clock()-oldest))
