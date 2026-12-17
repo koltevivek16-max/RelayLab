@@ -4,3 +4,5 @@ __pycache__/
 .env
 .DS_Store
 docs/console.png
+*.dump
+relay-*.json

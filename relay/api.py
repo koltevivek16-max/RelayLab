@@ -25,7 +25,7 @@ return {n, redis.call('TTL', KEYS[1])}
 class Submission(BaseModel):
     model_config = ConfigDict(extra='forbid')
     amount: int = Field(strict=True, ge=1, le=1000000)
-    mode: Literal['healthy','lost','flaky','offline']
+    mode: Literal['healthy','lost','flaky','offline','rejected']
 
 
 def create_app(store, cache, password, *, limit=120):
@@ -132,8 +132,8 @@ def create_app(store, cache, password, *, limit=120):
         return {'id':uid,'fresh':fresh}
 
     @app.get('/api/events')
-    def events(_=Depends(operator)):
-        return store.snapshot()
+    def events(state: Literal['dead'] | None = None, _=Depends(operator)):
+        return store.snapshot(dead_only=state=='dead')
 
     @app.get('/api/events/{uid}')
     def event(uid: str, _=Depends(operator)):

@@ -45,6 +45,7 @@ jobs:
       - run: python configure.py
       - run: docker compose up --build -d --wait --wait-timeout 100
       - run: python deploy/smoke.py
+      - run: bash deploy/recovery.sh
       - if: failure()
         run: docker compose logs --tail 60 app
       - if: always()

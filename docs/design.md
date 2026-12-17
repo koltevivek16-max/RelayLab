@@ -1,5 +1,7 @@
 # Research and design decisions
 
+This document explains the original zero-dependency engine. For the PostgreSQL and Redis implementation see the [service architecture](operations.md).
+
 ## Why this problem
 
 An [Amazon university SDE listing](https://www.amazon.jobs/en-gb/jobs/10453457/software-dev-engineer-i-amazon-university-talent-acquisition) identifies algorithms, data structures and software design fundamentals, and mentions distributed systems and relational databases. This is one hiring signal. It cannot establish a compensation outcome. The project makes concurrency, consistency and recovery visible in a short demonstration.
@@ -36,9 +38,9 @@ The consumer records the order and trace in a single transaction. The unique ord
 
 The sample in measurements.txt used one process, one temporary database and 1,000 sequential new keys followed by 1,000 submissions of key 0. Each timing includes opening a connection and committing. Percentiles use ordered samples at ranks 950 and 990. No worker, browser, HTTP latency or durability under power loss is measured. Disk type and cache state affect the result. For capacity planning, repeat under concurrent producers and report queue age and end-to-end latency during failures.
 
-## Path to a hosted service
+## Remaining work for an internet-facing service
 
-1. Split the HTTP and worker processes. Replace the development server, add TLS, user authentication, authorization by tenant, rate limits, managed secrets and audit records. Scope every unique key to a tenant.
-2. Use a transactional database with row-level locking for multiple hosts. Test migrations, backups, restore and lease recovery before introducing additional workers.
+1. Split the HTTP and worker processes. Use the FastAPI entry point, add TLS, user authentication, authorization by tenant, rate limits, managed secrets and audit records. Scope every unique key to a tenant.
+2. Exercise the existing PostgreSQL row locks and recovery process across multiple hosts. Add upgrade tests for future schema versions.
 3. Add per-destination retry budgets, Retry-After support, circuit breakers and an explicit retention policy. Keep deduplication records at least as long as the replay window.
 4. Monitor oldest pending age, dead-letter rate, duplicates suppressed, worker heartbeats and delivery latency. Test an outage and recovery with a controlled load before publishing service objectives.

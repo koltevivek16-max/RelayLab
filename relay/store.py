@@ -6,7 +6,7 @@ import time
 import uuid
 from contextlib import contextmanager
 
-MODES = ('healthy', 'lost', 'flaky', 'offline')
+MODES = ('healthy', 'lost', 'flaky', 'offline', 'rejected')
 LEASE = 10
 LIMIT = 4
 
@@ -135,7 +135,7 @@ class Store:
                 raise Conflict('Only dead letters can be replayed')
             self.record(db, uid, 'Operator restored shop and replayed event')
 
-    def snapshot(self, uid=None):
+    def snapshot(self, uid=None, *, dead_only=False):
         with self.transaction(False) as db:
             query = f"""SELECT id,mode,state,created,due,attempts,cycle,
                        {self.amount_sql} amount, {self.recorded_sql} recorded FROM events """
@@ -148,6 +148,8 @@ class Store:
             counts = {r['state']: r['n'] for r in db.execute(
                 'SELECT state,count(*) AS n FROM events GROUP BY state')}
             orders = db.execute('SELECT count(*) AS n FROM orders').fetchone()['n']
+            if dead_only:
+                query += " WHERE state='dead' "
             rows = db.execute(query + 'ORDER BY created DESC LIMIT 100')
             return dict(counts=counts, orders=orders, events=list(map(dict, rows)))
 

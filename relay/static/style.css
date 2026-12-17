@@ -50,3 +50,6 @@ time{color:var(--muted);min-width:64px}
 .step:before{content:'';width:7px;height:7px;border-radius:50%;background:var(--accent);flex-shrink:0}
 footer{padding-bottom:28px}
 @media(max-width:800px){article{grid-template-columns:1fr}section{grid-template-columns:1fr 1fr}form{display:grid;grid-template-columns:1fr 1fr}main,nav{padding-left:14px;padding-right:14px}nav span{display:none}label:first-child{grid-column:1/-1}form button{font-size:14px;padding:0 7px}.row{padding:12px;font-size:13px}#events{height:225px}section,article{gap:10px}.alt{grid-column:1/-1}}
+.ops{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;color:#bdcad4}
+.ops button{height:36px;flex-shrink:0;font-size:13px}
+@media(max-width:480px){.ops{font-size:12px}.ops button{padding:0 9px}}

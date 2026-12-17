@@ -1,0 +1,7 @@
+Linux x86_64 3.12.16
+8 clients, 2 workers, 3300 HTTP requests, 300 repeated keys
+3000 accepted and delivered, 3000 shop orders
+Intake 4.20s | drained 9.58s | 313.0 unique orders/s
+POST p50 3.14 ms
+POST p95 36.41 ms
+POST p99 130.34 ms

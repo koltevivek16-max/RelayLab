@@ -119,3 +119,20 @@ class HttpTests(unittest.TestCase):
             time.sleep(.05)
         self.assertEqual((event['state'], event['attempts'], event['recorded']),('delivered',2,1))
         self.assertIn('Duplicate ignored',[t['action'] for t in event['trace']])
+
+
+class ReportingTests(unittest.TestCase):
+    def test_old_failure_still_visible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp)/'stats.sqlite')
+            uid,_ = store.submit('old','rejected',1500)
+            job = store.claim()
+            store.finish(job,422)
+            for i in range(105):
+                store.submit(str(i),'healthy',1)
+            self.assertEqual(len(store.snapshot()['events']),100)
+            self.assertEqual([e['id'] for e in store.snapshot(dead_only=True)['events']],[uid])
+            metrics = store.metrics()
+            self.assertEqual(metrics['states'],{'dead':1,'queued':105})
+            self.assertEqual(metrics['attempts'],1)
+            self.assertGreaterEqual(metrics['oldest_seconds'],0)

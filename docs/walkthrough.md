@@ -23,8 +23,8 @@ Start with a fresh database using `python -m relay --db interview.sqlite`. Open 
 
 | Week | Change | Acceptance test |
 |---|---|---|
-| 1 | Add a permanent rejection scenario | HTTP 422 enters the dead-letter state after one attempt |
-| 2 | Add a queue-age metric | A fake clock advanced 15 seconds reports a 15-second wait |
+| 1 | Add a rejection reason to the event trace | HTTP 422 displays a consistent operator message |
+| 2 | Show the queue-age metric on the dashboard | A fake clock advanced 15 seconds reports a 15-second wait |
 | 3 | Add a bounded Retry-After policy | A 429 postpones the next claim, and invalid values fall back to jitter |
 | 4 | Measure concurrent load | Compare 1, 4 and 8 producers across three runs, reporting failures and p95 |
 

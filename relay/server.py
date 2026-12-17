@@ -90,8 +90,8 @@ class Handler(BaseHTTPRequestHandler):
                 with store.transaction(False) as db:
                     db.execute('SELECT 1')
                 return self.reply(200, {'status': 'ok'})
-            if path == '/api/events':
-                return self.reply(200, store.snapshot())
+            if path in ('/api/events','/api/events?state=dead'):
+                return self.reply(200, store.snapshot(dead_only=path.endswith('=dead')))
             if re.fullmatch('/api/events/[a-f0-9]{32}', path):
                 event = store.snapshot(path.split('/')[-1])
                 if event:
@@ -125,6 +125,8 @@ class Handler(BaseHTTPRequestHandler):
         if (not re.fullmatch('[0-9]{1,12}', stamp) or abs(int(stamp)-time.time()) > 60
                 or not signature.isascii() or not hmac.compare_digest(signature, expected)):
             return self.reply(401, {'error': 'Signature rejected'})
+        if fault == 'rejected':
+            return self.reply(422, {'error': 'Order rejected'})
         if fault in ('offline','flaky'):
             return self.reply(503, {'error': 'Shop offline'})
         fresh = self.server.store.receive(body.decode())

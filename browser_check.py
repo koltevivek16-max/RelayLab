@@ -30,6 +30,16 @@ with tempfile.TemporaryDirectory() as tmp, Lab(Path(tmp)/'browser.sqlite') as la
     expect(page.locator('#metrics strong').last).to_have_text('4')
     page.locator('.row').last.click()
     expect(page.locator('#trace')).to_contain_text('Duplicate ignored')
+    with page.expect_download() as saved:
+        page.click('#export')
+    import json
+    assert json.loads(saved.value.path().read_text())['attempts']==2
+    send('rejected')
+    expect(page.locator('#trace')).to_contain_text('HTTP 422')
+    page.select_option('#filter','dead')
+    expect(page.locator('.row')).to_have_count(1)
+    page.select_option('#filter','')
+    expect(page.locator('.row')).to_have_count(5)
     page.screenshot(path='docs/console.png',full_page=True)
     page.set_viewport_size({'width':360,'height':800})
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

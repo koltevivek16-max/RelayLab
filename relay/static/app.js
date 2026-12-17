@@ -1,18 +1,19 @@
 const $ = id => document.getElementById(id);
-const names = {lost:'Lost confirmation', flaky:'Temporary failure', offline:'Shop offline', healthy:'Healthy'};
+const names = {rejected:'Rejected',lost:'Lost confirmation', flaky:'Temporary failure', offline:'Shop offline', healthy:'Healthy'};
 const hints = {
+  rejected:'The shop rejects the order with HTTP 422. Inspect the dead letter immediately, without automatic retries.',
   lost:'The shop saves the order, then disconnects. A retry should leave just one order.',
   flaky:'The first two attempts return HTTP 503. The third should succeed.',
   offline:'After four failed attempts, restore the shop and replay the dead letter from its trace.',
   healthy:'The shop should acknowledge the first attempt.'
 };
-let selected = '', last, summary, generation = 0;
+let selected = '', last, summary, current, generation = 0, refreshing = false;
 const money = n => '₹' + n.toLocaleString('en-IN');
 const active = state => ['queued','sending','retry'].includes(state);
 async function api(path, data, key) {
   const opts = data ? {method:'POST', headers:{'Content-Type':'application/json',
     ...(key ? {'Idempotency-Key':key} : {})}, body:JSON.stringify(data)} : {};
-  const response = await fetch('/api/events'+path,opts);
+  const response = await fetch('/api/events'+path,{...opts,signal:AbortSignal.timeout(10000)});
   const result = await response.json();
   if (!response.ok) throw Error(result.error || result.detail || 'Request failed');
   return result;
@@ -24,6 +25,9 @@ function render() {
   const metrics = {'In flight':(c.queued||0)+(c.sending||0)+(c.retry||0),
     Delivered:c.delivered||0,'Dead letters':c.dead||0,'Orders recorded':orders};
   $('metrics').innerHTML = Object.entries(metrics).map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join('');
+  const total = Object.values(c).reduce((sum,n)=>sum+n,0);
+  const rate = total ? ((c.delivered||0)*100/total).toFixed(1)+'%' : '—';
+  $('pressure').textContent = rate+' delivered · '+(c.retry||0)+' waiting to retry · '+(c.sending||0)+' sending';
   const html = rows.map(e=>`<button data-id="${e.id}" class="row ${selected===e.id?'selected':''}">
     <span>${names[e.mode]}<small>#${e.id.slice(0,8)}</small></span>
     <span>${money(e.amount)}<small>Attempts · ${e.attempts}</small></span>
@@ -33,14 +37,17 @@ function render() {
 }
 async function refresh() {
   const gen = ++generation;
+  refreshing = true;
   try {
-    const next = await api('');
+    const next = await api($('filter').value==='dead'?'?state=dead':'');
     if (gen !== generation) return;
     summary = next;
     selected ||= next.events[0]?.id;
     render();
     const e = selected && await api('/'+selected);
     if (gen !== generation) return;
+    current = e;
+    $('export').disabled = !e;
     $('status').textContent = '● Server online';
     const trace = !e ? '<div class="empty">Select an order to inspect each attempt.</div>' :
       `<code>${e.id}</code><p>${money(e.amount)} · Shop records ${e.recorded} · Replays ${e.cycle}</p>` +
@@ -49,6 +56,8 @@ async function refresh() {
     if ($('trace').innerHTML !== trace) $('trace').innerHTML = trace;
   } catch(err) {
     if (gen===generation) $('status').textContent='Offline · retrying';
+  } finally {
+    if (gen===generation) refreshing=false;
   }
 }
 async function submit(repeat) {
@@ -66,7 +75,16 @@ $('send').onsubmit=e=>{e.preventDefault();submit(false);};
 $('duplicate').onclick=()=>submit(true);
 $('mode').onchange=()=>{$('hint').textContent=hints[$('mode').value];};
 $('mode').onchange();
-$('filter').onchange=()=>{if(summary) render();};
+$('filter').onchange=()=>{if(summary) render();refresh();};
+$('export').onclick=()=>{
+  if (!current) return;
+  const link=document.createElement('a');
+  const blob=new Blob([JSON.stringify(current,null,2)],{type:'application/json'});
+  link.href=URL.createObjectURL(blob);
+  link.download='relay-'+current.id+'.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
 $('events').onclick=e=>{
   const row=e.target.closest('[data-id]');
   if(row){selected=row.dataset.id;refresh();}
@@ -81,4 +99,4 @@ $('trace').onclick=async e=>{
   } catch(err){$('notice').textContent=err.message;}
 };
 refresh();
-setInterval(refresh,750);
+setInterval(()=>{if (!refreshing && !document.hidden) refresh();},750);
