@@ -1,18 +1,22 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RelayLab · Delivery console</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header><nav><b><i>↯</i> RelayLab</b><span>Delivery console</span><small id="status">Connecting</small></nav></header>
-<main><div class="eyebrow">WEBHOOK RELIABILITY LAB</div><h1>What if the reply never arrives?</h1>
-<p>Send a test order, interrupt delivery and follow the retry all the way to the shop.</p>
+<body><header><nav><a class="brand" href="/" aria-label="RelayLab home"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 29 15 7h8L11 29zm12 0L27 7h7L22 29z" fill="currentColor"/></svg>RelayLab</a>
+<div class="navlinks"><a href="#controls" aria-current="page">Console</a><a href="#activity">Activity</a><a href="#log">Events</a></div>
+<small id="status">Connecting</small></nav></header>
+<main id="controls"><div class="titlebar"><div><div class="eyebrow">WEBHOOKS <span>/</span> OPERATOR</div><h1>Delivery console</h1></div>
+<div class="actions"><button class="outline" id="pause" aria-pressed="false">Pause updates</button><button class="outline" id="refresh">Refresh ↻</button></div></div>
 <form id="send"><label>Failure scenario<select id="mode">
 <option value="lost">Lost confirmation</option><option value="flaky">Two temporary failures</option><option value="offline">Shop offline</option><option value="rejected">Permanent rejection</option><option value="healthy">Healthy delivery</option></select></label>
 <label>Order value (₹)<input type="number" min="1" max="1000000" value="1499" required id="amount"></label>
-<button>Send order ↗</button><button type="button" class="alt" id="duplicate" disabled>Resend same key</button></form>
+<button class="primary">Send order ↗</button><button type="button" class="alt" id="duplicate" disabled>Resend same key</button></form>
 <div id="hint"></div><div role="status" id="notice"></div>
 <section id="metrics"></section>
+<section id="activity" class="panel"><h2>Recent activity</h2><div class="subline" id="window">Event submissions per minute</div><div id="bars" role="img" aria-label="Recent event activity"></div></section>
 <div class="ops"><span id="pressure">Waiting for queue data</span><button class="alt" type="button" id="export" disabled>Save trace ↓</button></div>
-<article><div class="panel"><h2>Delivery log <select aria-label="Filter deliveries" id="filter"><option value="">All events</option><option value="active">In flight</option><option value="delivered">Delivered</option><option value="dead">Dead letters</option></select></h2>
+<article id="log"><div class="panel"><h2>Delivery log <span class="counter" id="matches"></span></h2>
+<div class="tools"><input type="search" id="search" aria-label="Search events" placeholder="ID, scenario or amount"><select aria-label="Filter deliveries" id="filter"><option value="">All events</option><option value="active">In flight</option><option value="delivered">Delivered</option><option value="dead">Dead letters</option></select></div>
 <div id="events"></div></div>
-<div class="panel"><h2>Event trace</h2><div id="trace"></div></div></article>
+<div class="panel"><h2>Event trace <button class="outline" id="copy" disabled>Copy ID</button></h2><div id="trace"></div></div></article>
 <footer>TEST SANDBOX &nbsp; / &nbsp; Synthetic orders only &nbsp; · &nbsp; Latest 100 events &nbsp; · &nbsp; All-time totals</footer>
 </main></body></html>

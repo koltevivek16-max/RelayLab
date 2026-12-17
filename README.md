@@ -2,7 +2,7 @@
 
 **[Live demonstration](https://relaylab.onrender.com)** · [Operator console](https://relaylab.onrender.com/console)
 
-The public page shows the recorded timeline of one synthetic lost-confirmation event. It cannot submit orders. The free preview can sleep and its database expires January 17, 2027.
+Explore five recorded deliveries in the animated explorer. Select a scenario, pause with Space, scrub through attempts or download a JSON trace. The console adds order submission, search, activity history, replay and manual refresh. It cannot submit orders. The free preview can sleep and its database expires January 17, 2027.
 
 [Render deployment guide](docs/render.md) · [Deploy to Render](https://render.com/deploy?repo=https://github.com/koltevivek16-max/RelayLab)
 

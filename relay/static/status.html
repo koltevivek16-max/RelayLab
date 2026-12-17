@@ -1,21 +1,54 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RelayLab · Service status</title><link rel="stylesheet" href="/status.css"></head>
-<body><header><nav><b><i>↯</i> RelayLab</b><span>Webhook delivery</span><small>Service status</small></nav></header>
-<main><div class="eyebrow">RELIABILITY LAB</div>
-<h1>One order. Two delivery attempts.</h1>
-<p>What happens when the shop saves an order but the response gets lost? RelayLab retries the delivery and uses the event ID to prevent a duplicate order.</p>
-<div class="sample"><h2>Lost confirmation · ₹1,499 test order</h2>
-<div id="sample-result" role="status">Reading the saved delivery trace…</div>
-<ol id="timeline"></ol></div>
-<section class="checks" aria-label="Dependency checks">
-<div>PostgreSQL<strong id="database">Checking…</strong></div>
-<div>Redis<strong id="cache">Checking…</strong></div>
-<div>Workers<strong id="workers">Checking…</strong></div>
-</section>
-<p role="status" id="summary">Checking service readiness…</p>
-<div class="links"><button id="check">Check again</button>
-<a href="/console">Operator sign-in ↗</a>
-<a href="https://github.com/koltevivek16-max/RelayLab" rel="noreferrer">Source and setup ↗</a></div>
-<footer>Synthetic orders only. Other delivery logs and replay controls require an operator account.</footer>
-</main><script src="/status.js"></script></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c0e11"><title>RelayLab — Delivery explorer</title>
+<link rel="stylesheet" href="/status.css">
+</head>
+<body>
+<header><nav><a class="brand" href="/" aria-label="RelayLab home"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 29 15 7h8L11 29zm12 0L27 7h7L22 29z" fill="currentColor"/></svg>RelayLab</a>
+<div class="navlinks"><a href="#explorer" aria-current="page">Explorer</a><a href="#history">Trace</a><a href="#health">Health</a></div>
+<a class="outline" href="/console">Operator console <span>↗</span></a>
+</nav></header>
+<main id="explorer">
+<div class="titlebar"><div><div class="eyebrow">WEBHOOKS <span>/</span> PLAYBACK</div><h1>Delivery explorer</h1></div>
+<a class="healthlink" href="#health" id="summary">Checking systems</a></div>
+<div class="workspace">
+<aside class="panel scenarios"><div class="cap">Scenario <span class="counter">01 — 05</span></div>
+<div id="scenarios" aria-label="Select a recorded scenario">
+<button data-mode="lost" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14h-5m-8 0H3l4 4m3-8 4 8m0-8-4 8"/></svg>Lost confirmation</button>
+<button data-mode="healthy" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Healthy delivery</button>
+<button data-mode="flaky" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 0 7"/></svg>Temporary failure</button>
+<button data-mode="offline" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 2l20 20M3 8q2-2 4-2m4-1q6 0 10 3M6 12q2-2 5-2m5 1 2 1m-9 4q3-2 6 0m-3 4h.1"/></svg>Shop offline</button>
+<button data-mode="rejected" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg>Rejected order</button>
+</div>
+<div class="scenario-note"><div class="eyebrow">WHAT TO WATCH</div><p id="hint">The shop saves the order before the connection drops. Watch what happens on retry.</p></div>
+</aside>
+<section class="panel stage" aria-label="Delivery playback">
+<div class="stage-top"><div><span class="small-icon">↗</span> order.created <span class="muted">/</span> ₹1,499</div><span id="result" class="tag">Loading</span></div>
+<div class="scene"><canvas id="flow" aria-hidden="true"></canvas>
+<div class="nodes"><div>Publisher<small>OUTBOX</small></div><div>RelayLab<small>DISPATCH</small></div><div>Shop<small>RECEIVER</small></div></div></div>
+<div class="transport">
+<button id="play" aria-label="Play" title="Play or pause (Space)" disabled>▶</button>
+<input type="range" id="seek" aria-label="Trace position" min="0" max="1000" value="0" disabled>
+<output id="position">0 / 0</output>
+<select id="speed" aria-label="Playback speed"><option value=".5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option></select>
+<button id="reset" class="plain" aria-label="Return to start" title="Return to start">↺</button>
+</div>
+<div id="now" role="status">Loading the recorded delivery…</div>
+</section></div>
+<div class="stats" id="stats">
+<div>Attempts<strong id="attempts">—</strong></div><div>Orders saved<strong id="saved">—</strong></div><div>Duplicates blocked<strong id="blocked">—</strong></div><div>Elapsed time<strong id="duration">—</strong></div>
+</div>
+<div class="details">
+<section class="panel" id="history"><h2>Event trace <button class="outline" id="download" disabled>Export JSON ↓</button></h2>
+<div class="subline">Recorded timestamps · Select a step to inspect it</div>
+<ol id="timeline"></ol></section>
+<section class="panel" id="health"><h2>System health <button id="check" class="outline">Refresh</button></h2>
+<div class="subline" id="last">Checking the live service…</div>
+<div class="systems"><div>PostgreSQL <span id="database">—</span></div><div>Redis <span id="cache">—</span></div><div>Delivery workers <span id="workers">—</span></div></div>
+<div class="keynote">Playback uses real synthetic deliveries at an illustrated pace. Only operators can submit orders.</div></section>
+</div>
+<footer><span>RelayLab &nbsp; / &nbsp; Webhook reliability lab</span><a href="https://github.com/koltevivek16-max/RelayLab" rel="noreferrer">View source ↗</a></footer>
+</main>
+<script src="/status.js"></script></body></html>

@@ -7,7 +7,7 @@ const hints = {
   offline:'After four failed attempts, restore the shop and replay the dead letter from its trace.',
   healthy:'The shop should acknowledge the first attempt.'
 };
-let selected = '', last, summary, current, generation = 0, refreshing = false;
+let paused=false, recent=[], selected = '', last, summary, current, generation = 0, refreshing = false;
 const money = n => '₹' + n.toLocaleString('en-IN');
 const active = state => ['queued','sending','retry'].includes(state);
 async function api(path, data, key) {
@@ -21,7 +21,25 @@ async function api(path, data, key) {
 function render() {
   const {events,counts:c,orders} = summary;
   const filter = $('filter').value;
-  const rows = events.filter(e => !filter || (filter==='active' ? active(e.state) : e.state===filter));
+  const query=($('search').value||'').toLowerCase().trim().replace(/^#/,'');
+  const rows = events.filter(e =>
+    (!filter || (filter==='active' ? active(e.state) : e.state===filter)) &&
+    [e.id,names[e.mode],String(e.amount),e.state].some(field=>field.toLowerCase().includes(query)));
+  $('matches').textContent=rows.length+' shown';
+  const bins=Array(30).fill(0);
+  const minute=Math.floor(Date.now()/60000);
+  for(const item of recent){
+    const i=29-(minute-Math.floor(item.created/60));
+    if(i>=0 && i<30) bins[i]++;
+  }
+  const peak=Math.max(1,...bins);
+  const totalRecent=bins.reduce((a,b)=>a+b,0);
+  $('window').textContent=totalRecent+' events · 30 one-minute intervals · Latest 100 submissions';
+  $('bars').innerHTML=bins.map((n,i)=>{
+    const height=Math.round(48*n/peak);
+    const label=new Date((minute-29+i)*60000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    return `<div title="${label} · ${n} events"><svg viewBox="0 0 20 50" preserveAspectRatio="none" aria-hidden="true"><rect y="${50-height}" width="20" height="${height}" rx="1" fill="#ff9349"/></svg></div>`;
+  }).join('');
   const metrics = {'In flight':(c.queued||0)+(c.sending||0)+(c.retry||0),
     Delivered:c.delivered||0,'Dead letters':c.dead||0,'Orders recorded':orders};
   $('metrics').innerHTML = Object.entries(metrics).map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join('');
@@ -42,13 +60,14 @@ async function refresh() {
     const next = await api($('filter').value==='dead'?'?state=dead':'');
     if (gen !== generation) return;
     summary = next;
+    if ($('filter').value!=='dead') recent=next.events;
     selected ||= next.events[0]?.id;
     render();
     const e = selected && await api('/'+selected);
     if (gen !== generation) return;
     current = e;
-    $('export').disabled = !e;
-    $('status').textContent = '● Server online';
+    $('copy').disabled = $('export').disabled = !e;
+    $('status').textContent = paused?'Updates paused':'Server online';
     const trace = !e ? '<div class="empty">Select an order to inspect each attempt.</div>' :
       `<code>${e.id}</code><p>${money(e.amount)} · Shop records ${e.recorded} · Replays ${e.cycle}</p>` +
       (e.state==='dead'?`<button id="replay" data-event="${e.id}">Restore shop &amp; replay</button>`:'') +
@@ -67,6 +86,7 @@ async function submit(repeat) {
     const result=await api('',last.data,last.key);
     selected=result.id;
     $('filter').value='';
+    $('search').value='';
     $('notice').textContent=result.fresh?'':'Same key recognized. No new event was queued.';
     refresh();
   } catch(err) { $('notice').textContent=err.message; }
@@ -95,8 +115,25 @@ $('trace').onclick=async e=>{
     await api('/'+e.target.dataset.event+'/replay',{});
     $('notice').textContent='';
     $('filter').value='';
+    $('search').value='';
     refresh();
   } catch(err){$('notice').textContent=err.message;}
 };
+$('search').oninput=()=>{if(summary)render();};
+$('refresh').onclick=refresh;
+$('pause').onclick=()=>{
+  paused=!paused;
+  $('pause').textContent=paused?'Resume updates':'Pause updates';
+  $('pause').setAttribute('aria-pressed',String(paused));
+  if(paused)$('status').textContent='Updates paused';
+  else refresh();
+};
+$('copy').onclick=async()=>{
+  if(!current)return;
+  try{
+    await navigator.clipboard.writeText(current.id);
+    $('notice').textContent='Event ID copied.';
+  }catch{$('notice').textContent='Select the ID in the trace to copy it.';}
+};
 refresh();
-setInterval(()=>{if (!refreshing && !document.hidden) refresh();},750);
+setInterval(()=>{if (!paused && !refreshing && !document.hidden) refresh();},750);

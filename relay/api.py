@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .server import Lab, STATIC
 from .store import Conflict
+from .examples import capture, public_trace
 
 BUDGET = """
 local n = redis.call('INCR', KEYS[1])
@@ -41,6 +42,9 @@ def create_app(store, cache, password, *, limit=120, public_status=False):
             # A reserved, non-API key makes this a single synthetic order across restarts.
             if public_status:
                 app.state.example, _ = store.submit('system:lost-ack:v1','lost',1499)
+                app.state.samples = {}
+                sampler = threading.Thread(target=capture, args=(app.state.samples, lab.stop), daemon=True)
+                sampler.start()
             lab.start_workers()
             app.state.lab = lab
             try:
@@ -49,6 +53,8 @@ def create_app(store, cache, password, *, limit=120, public_status=False):
                 lab.stop.set()
                 lab.shutdown()
                 server.join()
+                if public_status:
+                    sampler.join(timeout=4)
         cache.close()
         if hasattr(store, 'pool'):
             store.pool.close()
@@ -137,15 +143,17 @@ def create_app(store, cache, password, *, limit=120, public_status=False):
             return checks()
 
         @app.get('/example.json', include_in_schema=False)
-        def example():
+        def example(mode: Literal['lost','healthy','flaky','offline','rejected']='lost'):
+            if mode != 'lost':
+                saved = app.state.samples.get(mode)
+                if saved is None:
+                    return JSONResponse({'state':'capturing'}, status_code=202)
+                return saved
             row = store.snapshot(app.state.example)
             if not row:
                 raise HTTPException(503,'Example unavailable')
             # Only this server-selected diagnostic is visible. No IDs or payloads.
-            return {'attempts':row['attempts'], 'records':row['recorded'],
-                    'state':row['state'], 'trace':[
-                        {'ms':round((step['at']-row['created'])*1000),'action':step['action']}
-                        for step in row['trace']]}
+            return public_trace(row)
 
         @app.get('/status.css', include_in_schema=False)
         def status_css():
