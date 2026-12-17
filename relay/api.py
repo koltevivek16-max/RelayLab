@@ -14,7 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .server import Lab, STATIC
 from .store import Conflict
-from .examples import capture, public_trace
+from .examples import capture, public_trace, experiment
+from .access import Access
 
 BUDGET = """
 local n = redis.call('INCR', KEYS[1])
@@ -29,10 +30,11 @@ class Submission(BaseModel):
     mode: Literal['healthy','lost','flaky','offline','rejected']
 
 
-def create_app(store, cache, password, *, limit=120, public_status=False):
+def create_app(store, cache, password, *, limit=120, public_status=False, access=None):
     if len(password) < 24 or not password.isascii():
         raise ValueError('Set an ASCII operator password of at least 24 characters')
-    security = HTTPBasic()
+    security = HTTPBasic(auto_error=False)
+    trial_slots = threading.BoundedSemaphore(2)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -62,7 +64,13 @@ def create_app(store, cache, password, *, limit=120, public_status=False):
     app = FastAPI(title='RelayLab', version='2.0.0', lifespan=lifespan,
                   docs_url=None, redoc_url=None)
 
-    def operator(credentials: HTTPBasicCredentials = Depends(security)):
+    def operator(request: Request, credentials: HTTPBasicCredentials = Depends(security)):
+        if access:
+            if not access.authenticated(request):
+                raise HTTPException(401,'Sign in to continue.')
+            return
+        if credentials is None:
+            raise HTTPException(401,'Operator login required',headers={'WWW-Authenticate':'Basic'})
         user_ok = secrets.compare_digest(credentials.username, 'operator')
         pass_ok = secrets.compare_digest(credentials.password, password)
         if not (user_ok and pass_ok):
@@ -133,7 +141,37 @@ def create_app(store, cache, password, *, limit=120, public_status=False):
             raise HTTPException(503,'Dependency unavailable')
         return {'status':'ready'}
 
+    if access:
+        app.post('/auth/session',include_in_schema=False)(access.sign_in)
+        app.post('/auth/logout',include_in_schema=False)(access.logout)
+
+        @app.get('/auth/me',include_in_schema=False)
+        def identity(_=Depends(operator)):
+            return {'username':access.name}
+
+        @app.get('/login.js',include_in_schema=False)
+        def login_script():
+            return FileResponse(STATIC/'login.js',media_type='text/javascript')
+
     if public_status:
+        @app.post('/trial')
+        def trial(item: Submission):
+            if not trial_slots.acquire(blocking=False):
+                raise HTTPException(429,'Both test slots are busy. Try again in a few seconds.')
+            try:
+                try:
+                    used, ttl = cache.eval(BUDGET,1,'relay:public:trials')
+                except Exception:
+                    raise HTTPException(503,'Live runs temporarily unavailable.') from None
+                if used>12:
+                    raise HTTPException(429,f'Try again in {max(1,ttl)} seconds.')
+                try:
+                    return experiment(item.mode,item.amount)
+                except TimeoutError:
+                    raise HTTPException(504,'The test timed out.') from None
+            finally:
+                trial_slots.release()
+
         @app.get('/', include_in_schema=False)
         def overview():
             return FileResponse(STATIC/'status.html')
@@ -163,9 +201,15 @@ def create_app(store, cache, password, *, limit=120, public_status=False):
         def status_js():
             return FileResponse(STATIC/'status.js',media_type='text/javascript')
 
-    @app.get('/console' if public_status else '/', include_in_schema=False)
-    def index(_=Depends(operator)):
-        return FileResponse(STATIC/'index.html')
+    if access:
+        @app.get('/console',include_in_schema=False)
+        def workspace(request: Request):
+            page = 'index.html' if access.authenticated(request) else 'login.html'
+            return FileResponse(STATIC/page)
+    else:
+        @app.get('/console' if public_status else '/', include_in_schema=False)
+        def index(_=Depends(operator)):
+            return FileResponse(STATIC/'index.html')
 
     @app.get('/app.js', include_in_schema=False)
     def javascript(_=Depends(operator)):
@@ -218,5 +262,7 @@ def factory():
     from redis import Redis
     from .postgres import PostgresStore
     cache = Redis.from_url(os.environ['REDIS_URL'], socket_timeout=2, socket_connect_timeout=2)
+    verifier = os.getenv('RELAY_VERIFIER')
+    access = Access(os.environ['OPERATOR_NAME'],verifier) if verifier else None
     return create_app(PostgresStore(os.environ['DATABASE_URL']),cache,os.environ['OPERATOR_PASSWORD'],
-                      public_status=os.getenv('PUBLIC_STATUS') == '1')
+                      public_status=os.getenv('PUBLIC_STATUS') == '1',access=access)

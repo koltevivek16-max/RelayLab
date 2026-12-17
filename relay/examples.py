@@ -38,3 +38,24 @@ def capture(samples, stop):
                 server.join()
     except Exception:
         logging.exception('Example capture unavailable')
+
+
+def experiment(mode, amount):
+    """Run one isolated signed delivery and discard all data after responding."""
+    with tempfile.TemporaryDirectory() as temp, Lab(Path(temp)/'trial.sqlite') as lab:
+        server = threading.Thread(target=lab.serve_forever, args=(.05,), daemon=True)
+        server.start()
+        try:
+            uid, _ = lab.store.submit('trial',mode,amount)
+            lab.start_workers(1)
+            deadline = time.monotonic()+20
+            while time.monotonic()<deadline:
+                row = lab.store.snapshot(uid)
+                if row['state'] in ('dead','delivered'):
+                    return public_trace(row)
+                time.sleep(.075)
+            raise TimeoutError('Test timed out')
+        finally:
+            lab.stop.set()
+            lab.shutdown()
+            server.join()

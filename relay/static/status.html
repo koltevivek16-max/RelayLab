@@ -2,19 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0c0e11"><title>RelayLab — Delivery explorer</title>
+<meta name="theme-color" content="#0c0e11"><title>RelayLab — Webhook test bench</title>
 <link rel="stylesheet" href="/status.css">
 </head>
 <body>
 <header><nav><a class="brand" href="/" aria-label="RelayLab home"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 29 15 7h8L11 29zm12 0L27 7h7L22 29z" fill="currentColor"/></svg>RelayLab</a>
-<div class="navlinks"><a href="#explorer" aria-current="page">Explorer</a><a href="#history">Trace</a><a href="#health">Health</a></div>
+<div class="navlinks"><a href="#explorer" aria-current="page">Explorer</a><a href="#comparison">Compare</a><a href="#history">Trace</a><a href="#health">Health</a></div>
 <a class="outline" href="/console">Operator console <span>↗</span></a>
 </nav></header>
 <main id="explorer">
-<div class="titlebar"><div><div class="eyebrow">WEBHOOKS <span>/</span> PLAYBACK</div><h1>Delivery explorer</h1></div>
+<div class="titlebar"><div><div class="eyebrow">RELAYLAB <span>/</span> 01 &nbsp; WEBHOOK ENGINE</div><h1>Delivery test bench<span>.</span></h1></div>
 <a class="healthlink" href="#health" id="summary">Checking systems</a></div>
+<div class="instrument">
+<div class="instrument-name"><b id="case-name">Lost confirmation</b><span id="origin">Recorded trace</span></div>
+<form id="trial">
+<label for="price">Test order <span>₹</span></label><input id="price" type="number" required min="1" max="1000000" value="1499" aria-label="Synthetic order value in rupees">
+<button class="primary" id="run">Run live test ↗</button>
+</form></div>
+<div id="run-info" role="status">Choose a fault and run a fresh delivery. No payment or real order is involved.</div>
 <div class="workspace">
-<aside class="panel scenarios"><div class="cap">Scenario <span class="counter">01 — 05</span></div>
+<aside class="panel scenarios"><div class="cap">Scenario <span class="counter"><span id="case-index">01</span> / 05</span></div>
 <div id="scenarios" aria-label="Select a recorded scenario">
 <button data-mode="lost" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14h-5m-8 0H3l4 4m3-8 4 8m0-8-4 8"/></svg>Lost confirmation</button>
 <button data-mode="healthy" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Healthy delivery</button>
@@ -25,8 +32,8 @@
 <div class="scenario-note"><div class="eyebrow">WHAT TO WATCH</div><p id="hint">The shop saves the order before the connection drops. Watch what happens on retry.</p></div>
 </aside>
 <section class="panel stage" aria-label="Delivery playback">
-<div class="stage-top"><div><span class="small-icon">↗</span> order.created <span class="muted">/</span> ₹1,499</div><span id="result" class="tag">Loading</span></div>
-<div class="scene"><canvas id="flow" aria-hidden="true"></canvas>
+<div class="stage-top"><div><span class="small-icon">↗</span> order.created <span class="muted">/</span> <span id="amount">₹1,499</span></div><span id="result" class="tag">Loading</span></div>
+<div class="scene"><div class="scope-label" aria-hidden="true">TX &nbsp; ─── &nbsp; 01</div><div class="scope-label right" aria-hidden="true">02 &nbsp; ─── &nbsp; RX</div><canvas id="flow" aria-hidden="true"></canvas>
 <div class="nodes"><div>Publisher<small>OUTBOX</small></div><div>RelayLab<small>DISPATCH</small></div><div>Shop<small>RECEIVER</small></div></div></div>
 <div class="transport">
 <button id="play" aria-label="Play" title="Play or pause (Space)" disabled>▶</button>
@@ -40,6 +47,10 @@
 <div class="stats" id="stats">
 <div>Attempts<strong id="attempts">—</strong></div><div>Orders saved<strong id="saved">—</strong></div><div>Duplicates blocked<strong id="blocked">—</strong></div><div>Elapsed time<strong id="duration">—</strong></div>
 </div>
+<section id="comparison">
+<div class="trace-title"><div><div class="eyebrow">02 / TIMING</div><h2>Compare deliveries</h2></div>
+<div class="compare-actions"><button class="outline" id="pin" disabled>Pin baseline</button><button class="outline" id="print" disabled>Print report</button></div></div>
+<div id="plot"></div><p id="analysis">Pin one trace, then select another scenario to see the difference.</p></section>
 <div class="details">
 <section class="panel" id="history"><h2>Event trace <button class="outline" id="download" disabled>Export JSON ↓</button></h2>
 <div class="subline">Recorded timestamps · Select a step to inspect it</div>
@@ -47,8 +58,8 @@
 <section class="panel" id="health"><h2>System health <button id="check" class="outline">Refresh</button></h2>
 <div class="subline" id="last">Checking the live service…</div>
 <div class="systems"><div>PostgreSQL <span id="database">—</span></div><div>Redis <span id="cache">—</span></div><div>Delivery workers <span id="workers">—</span></div></div>
-<div class="keynote">Playback uses real synthetic deliveries at an illustrated pace. Only operators can submit orders.</div></section>
+<div class="keynote">Live tests run in isolation. Playback slows down each step for inspection. Recorded times are shown in the trace.</div></section>
 </div>
-<footer><span>RelayLab &nbsp; / &nbsp; Webhook reliability lab</span><a href="https://github.com/koltevivek16-max/RelayLab" rel="noreferrer">View source ↗</a></footer>
+<footer><span>RelayLab &nbsp; / &nbsp; Synthetic traffic only</span><a href="https://github.com/koltevivek16-max/RelayLab" rel="noreferrer">View source ↗</a></footer>
 </main>
 <script src="/status.js"></script></body></html>

@@ -14,6 +14,7 @@ async function api(path, data, key) {
   const opts = data ? {method:'POST', headers:{'Content-Type':'application/json',
     ...(key ? {'Idempotency-Key':key} : {})}, body:JSON.stringify(data)} : {};
   const response = await fetch('/api/events'+path,{...opts,signal:AbortSignal.timeout(10000)});
+  if(response.status===401 && typeof location!=='undefined' && location.pathname==='/console'){location.replace('/console');throw Error('Session expired');}
   const result = await response.json();
   if (!response.ok) throw Error(result.error || result.detail || 'Request failed');
   return result;
@@ -137,3 +138,19 @@ $('copy').onclick=async()=>{
 };
 refresh();
 setInterval(()=>{if (!paused && !refreshing && !document.hidden) refresh();},750);
+
+if(typeof location!=='undefined' && location.pathname==='/console'){
+  fetch('/auth/me').then(r=>r.ok?r.json():null).then(data=>{
+    if(!data)return;
+    $('identity').textContent=data.username;
+    $('logout').hidden=false;
+    $('logout').onclick=async()=>{
+      try{
+        const res=await fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+        if(res.ok){location.replace('/console');return;}
+      }catch{}
+      $('notice').textContent='Sign-out failed. Check your connection and retry.';
+    };
+  }).catch(()=>{});
+  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+}

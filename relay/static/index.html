@@ -3,7 +3,7 @@
 <title>RelayLab · Delivery console</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
 <body><header><nav><a class="brand" href="/" aria-label="RelayLab home"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 29 15 7h8L11 29zm12 0L27 7h7L22 29z" fill="currentColor"/></svg>RelayLab</a>
 <div class="navlinks"><a href="#controls" aria-current="page">Console</a><a href="#activity">Activity</a><a href="#log">Events</a></div>
-<small id="status">Connecting</small></nav></header>
+<small id="status">Connecting</small><b id="identity"></b><button id="logout" hidden>Sign out</button></nav></header>
 <main id="controls"><div class="titlebar"><div><div class="eyebrow">WEBHOOKS <span>/</span> OPERATOR</div><h1>Delivery console</h1></div>
 <div class="actions"><button class="outline" id="pause" aria-pressed="false">Pause updates</button><button class="outline" id="refresh">Refresh ↻</button></div></div>
 <form id="send"><label>Failure scenario<select id="mode">

@@ -101,3 +101,49 @@ class ApiTests(unittest.TestCase):
                     self.assertEqual((sample['attempts'],sample['records']),(2,1))
                     self.assertIn('Duplicate ignored',[s['action'] for s in sample['trace']])
                     self.assertEqual(store.snapshot()['orders'],2)
+
+
+class SessionTests(unittest.TestCase):
+    def test_protected_session(self):
+        from relay.access import Access, derive
+        secret = secrets.token_hex(20)
+        salt = secrets.token_bytes(16)
+        access = Access('tester',salt.hex()+'.'+derive(secret,salt).hex())
+        with tempfile.TemporaryDirectory() as temp:
+            store=Store(Path(temp)/'session.sqlite')
+            old=secrets.token_hex(24)
+            with TestClient(create_app(store,Cache(),old,public_status=True,access=access),
+                            base_url='https://testserver') as client:
+                self.assertIn('Sign in',client.get('/console').text)
+                self.assertEqual(client.get('/api/events',auth=('operator',old)).status_code,401)
+                self.assertEqual(client.post('/auth/session',json=dict(username='tester',password=old)).status_code,401)
+                data=dict(username='tester',password=secret)
+                self.assertEqual(client.post('/auth/session',json=data,headers={'Sec-Fetch-Site':'cross-site'}).status_code,403)
+                resp=client.post('/auth/session',json=data)
+                self.assertEqual(resp.status_code,200)
+                self.assertNotIn(secret,resp.text)
+                for flag in ('HttpOnly','Secure','SameSite=strict'):
+                    self.assertIn(flag,resp.headers['set-cookie'])
+                token=client.cookies.get('__Host-relay')
+                self.assertEqual(client.get('/auth/me').json(),{'username':'tester'})
+                self.assertIn('Delivery console',client.get('/console').text)
+                self.assertEqual(client.post('/api/events',headers={'Idempotency-Key':'one'},
+                                 json={'mode':'healthy','amount':42}).status_code,201)
+                self.assertEqual(client.post('/auth/logout',json={}).status_code,200)
+                self.assertEqual(client.get('/api/events',headers={'Cookie':'__Host-relay='+token}).status_code,401)
+
+    def test_trial_isolation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store=Store(Path(temp)/'trial.sqlite')
+            cache=Cache()
+            with TestClient(create_app(store,cache,secrets.token_hex(24),public_status=True)) as client:
+                body={'mode':'lost','amount':88}
+                trial=client.post('/trial',json=body)
+                self.assertEqual(trial.status_code,200)
+                self.assertEqual((trial.json()['records'],trial.json()['attempts']),(1,2))
+                self.assertEqual(len(store.snapshot()['events']),1)
+                self.assertEqual(client.post('/trial',json={**body,'extra':True}).status_code,400)
+                cache.count=12
+                self.assertEqual(client.post('/trial',json=body).status_code,429)
+                cache.online=False
+                self.assertEqual(client.post('/trial',json=body).status_code,503)

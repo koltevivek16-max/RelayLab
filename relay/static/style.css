@@ -164,3 +164,104 @@ form button,form select,form input,.row{font-size:12px;padding:0 7px}
 #bars{gap:2px;padding:0 12px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Technical drawing sheet, ruled baseline and instrument scale */
+:root{--bg:#111311;--card:#191c1a;--line:#343833;--accent:#ff853f;--muted:#adb3ac}
+header{background:#111311}
+main{width:min(1280px,92%)}
+body{background-image:linear-gradient(90deg,transparent 49.9%,#ffffff02 50%,transparent 50.1%)}
+nav{width:min(1280px,92%)}
+h1{font-size:clamp(34px,4.5vw,60px);font-family:'Arial Narrow',Arial,sans-serif;font-weight:700;letter-spacing:-.062em}
+h1 span{color:var(--accent)}
+.panel,.stats,#metrics{border-radius:4px}
+.workspace{gap:0}
+.scenarios{border-radius:4px 0 0 4px;border-right:0}
+.stage{border-radius:0 4px 4px 0;background:#101313}
+button,.outline,select,input,.tag,#scenarios button{border-radius:4px}
+#scenarios button[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}
+#scenarios button[aria-pressed=true]:after{border-radius:0;transform:rotate(45deg)}
+.instrument,.trace-title,.compare-actions,.instrument-name,#trial,.timing{display:flex;align-items:center;gap:14px}
+.instrument,.trace-title{justify-content:space-between}
+.instrument{padding:13px 17px 13px 22px;color:#191b18;background:#ebeae1;position:relative;border-radius:3px}
+.instrument:before{content:'';position:absolute;width:6px;left:0;top:0;bottom:0;background:repeating-linear-gradient(135deg,#151615 0 4px,#ff853f 4px 8px)}
+.instrument-name b{font-size:18px;font-weight:650;letter-spacing:-.6px}
+#origin,#run-info,.timing small,#analysis,#identity{font:12px/1.45 var(--mono)}
+#origin{border:1px solid #bcbeb4;padding:3px 7px;font-size:10px;letter-spacing:.6px;text-transform:uppercase}
+#trial{gap:8px}
+#trial label{color:#343938;font-size:13px}
+#trial label span{font-size:17px;margin-left:8px}
+#price{background:#f8f7ee;color:#161915;width:115px;border:1px solid #b1b4ab;font:16px var(--mono);padding:0 8px}
+#run{background:#181b17;color:#fff;padding:0 22px}
+#run:hover{background:#ce5314}
+#run-info{padding:10px 0 15px;color:var(--muted)}
+.scope-label{position:absolute;top:4px;left:22px;color:#8c9696;font:10px var(--mono);letter-spacing:1px}
+.scope-label.right{left:auto;right:22px}
+.scene{background:radial-gradient(ellipse at center,#ff7f2714,transparent 63%),linear-gradient(90deg,#818f8720 1px,transparent 1px),linear-gradient(#818f8717 1px,transparent 1px);background-size:auto,8.333% 100%,100% 25%}
+.scene:before{inset:0;background-size:12px 12px}
+#now,.transport{background:#181c1a}
+.stats{margin-top:0;background:#191c1a;border-top:0}
+.stats>div{position:relative}
+.stats>div:after{content:'';position:absolute;right:12px;top:18px;width:13px;height:13px;background:repeating-linear-gradient(120deg,#737f78 0 1px,transparent 1px 4px)}
+.stats strong{font:500 30px/1.3 var(--mono);letter-spacing:-1.6px}
+#comparison{padding:26px 0 30px;scroll-margin-top:10px}
+.trace-title h2{padding:4px 0 0;min-height:0;font-weight:560;font-size:24px;letter-spacing:-.9px}
+#plot{margin-top:18px;border-bottom:1px solid var(--line)}
+.timing{border-top:1px solid var(--line);padding:12px 0;gap:22px}
+.timing div{width:185px;flex:none;font-size:14px}
+.timing small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.timing b{font:14px var(--mono);text-align:right;width:90px;flex:none}
+.timing svg{flex:1;height:30px;min-width:0;color:var(--accent);background:repeating-linear-gradient(90deg,#3b403c 0 1px,transparent 1px 5%)}
+.reference svg{color:#819ea4}
+#analysis{color:var(--muted);margin-top:12px}
+#identity{color:var(--accent)}
+#logout{height:32px;font-size:12px}
+.signin main{max-width:870px;padding-top:8vh}
+.signin .brand{width:max-content}
+.entry{display:grid;grid-template-columns:1fr 1.1fr;margin:32px 0;border:1px solid var(--line)}
+.entry-art{background:#ff853f;color:#181916;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:24px;font:600 14px var(--mono);letter-spacing:.05em}
+.dial{position:absolute;width:112%;aspect-ratio:1;left:-6%;top:50%;transform:translateY(-50%);border-radius:50%;background:repeating-radial-gradient(ellipse at 68% 45%,transparent 0 6px,#151611 6px 8px)}
+.dial:after{content:'';position:absolute;inset:31%;border-radius:50%;background:repeating-conic-gradient(#151611 0deg 1deg,#ff853f 1deg 6deg);border:18px solid #151611}
+#login{display:grid;grid-template-columns:1fr;background:#181b19;padding:clamp(25px,4vw,48px);gap:20px}
+#login h1{margin:0;font-size:44px}
+#login a{font-size:13px;color:#c1c7bf}
+#feedback{color:var(--accent);margin:0}
+#feedback:empty{display:none}
+@media(max-width:900px){
+.instrument-name{flex-direction:column;align-items:start;gap:3px}
+.instrument-name b{font-size:15px}
+#run{padding:0 12px}
+}
+@media(max-width:740px){
+.instrument{display:block;padding:12px 12px 12px 16px}
+.instrument-name{flex-direction:row;align-items:center;justify-content:space-between}
+#trial{margin-top:12px}
+#price{flex:1;width:60px}
+#trial label{font-size:0}
+#trial label span{margin:0}
+#run{font-size:13px}
+#run-info,#analysis{font-size:11px}
+.scenarios{border-right:1px solid var(--line);border-bottom:0}
+.stats strong{font-size:22px}
+.stats>div:after{display:none}
+.trace-title{align-items:start;flex-direction:column}
+.timing{flex-wrap:wrap;gap:10px;justify-content:space-between}
+.timing svg{flex:0 0 100%;order:3;height:22px}
+.timing div{width:auto}
+.compare-actions{gap:8px}
+.entry{display:block}
+.entry-art{height:95px}
+.dial{width:65%;left:45%}
+#identity:not(:empty){margin-left:auto}
+nav:has(#identity:not(:empty)) #status{display:none}
+#identity:empty{display:none}
+}
+@media print{
+:root{color-scheme:light;--muted:#464646;--line:#ccc;--bg:#fff;--card:#fff}
+body,.stage,.stats,.transport,#now{background:white;color:#111}
+nav,.scenarios,.transport,.compare-actions,#trial,#health,#download,#run-info,footer,.scene{display:none}
+.workspace,.details{display:block}
+.stats strong,time,.subline,#analysis,#now,.timing small,#timeline button,.tag{color:#111}
+.stats>div{padding:10px}
+#timeline button{min-height:0;padding:5px 16px}
+main{width:100%;padding:0}
+#comparison{break-inside:avoid}
+}

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Operator sign-in • RelayLab</title><link rel="stylesheet" href="/status.css"><script defer src="/login.js"></script></head>
+<body class="signin"><main>
+<a class="brand" href="/"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 29 15 7h8L11 29zm12 0L27 7h7L22 29z" fill="currentColor"/></svg>RelayLab</a>
+<div class="entry">
+<div class="entry-art" aria-hidden="true"><div class="dial"></div><b>RL / 01</b><span>OPERATOR ACCESS</span></div>
+<form id="login" method="post" action="/auth/session">
+<div class="eyebrow">Private workspace</div><h1>Sign in</h1>
+<label>Username<input name="username" autocomplete="username" required maxlength="80" autocapitalize="none" spellcheck="false"></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+<button class="primary">Open console →</button>
+<p role="alert" id="feedback"></p><a href="/">← Return to public explorer</a>
+</form></div></main></body></html>

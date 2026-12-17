@@ -17,6 +17,9 @@ class LocalHealth:
     def ping(self):
         return True
 
+    def eval(self,*args):
+        return 1,60
+
     def close(self):
         pass
 
@@ -62,6 +65,14 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
             assert 'id' not in data
             page.locator('#timeline button').first.click()
             expect(page.locator('#seek')).to_have_value('0')
+        page.click('#pin')
+        page.fill('#price','845')
+        page.click('#run')
+        expect(page.locator('#run-info')).to_contain_text('Test complete',timeout=18000)
+        expect(page.locator('#amount')).to_have_text('₹845')
+        expect(page.locator('.timing')).to_have_count(2)
+        page.click('#pin')
+        expect(page.locator('.timing')).to_have_count(1)
         for width in [320,360,768,1024,1440]:
             page.set_viewport_size({'width':width,'height':800})
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width

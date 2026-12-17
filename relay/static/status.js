@@ -8,6 +8,7 @@ const hints = {
   rejected:'The shop returns HTTP 422. Retrying the same invalid request would not fix it.'
 };
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let baseline=null, amount=1499, fresh=false, running=false;
 let mode='lost', generation=0, sample, step=0, playing=false, fraction=0;
 let previous=0, lastFrame=0, lastStep=-1, phase=0;
 const canvas=$('flow'), ctx=canvas.getContext('2d');
@@ -155,13 +156,29 @@ function frame(now){
   }
   requestAnimationFrame(frame);
 }
-async function load(next){
+async function load(next,live=false){
+  if(running)return;
+  fresh=live;
+  running=live;
+  amount=live?Number($('price').value):1499;
+  $('amount').textContent='₹'+amount.toLocaleString('en-IN');
+  $('run').disabled=live;
+  $('run').textContent=live?'Running…':'Run live test ↗';
+  $('price').disabled=live;
+  $('origin').textContent=live?'Fresh run':'Recorded trace';
+  $('case-name').textContent=document.querySelector('[data-mode="'+next+'"]').textContent;
+  $('case-index').textContent=String([...document.querySelectorAll('[data-mode]')].findIndex(b=>b.dataset.mode===next)+1).padStart(2,'0');
+  $('run-info').textContent=live?'Sending a synthetic order through the delivery engine…':'Choose a fault and run a fresh delivery. No payment or real order is involved.';
+  for(const b of document.querySelectorAll('[data-mode]'))b.disabled=live;
+  $('plot').replaceChildren();
+  $('pin').disabled=$('print').disabled=true;
+  $('analysis').textContent='Waiting for timing data…';
   const ticket=++generation;
   mode=next;toggle(false);sample=null;step=0;fraction=0;lastStep=-1;
   $('timeline').replaceChildren();
   $('hint').textContent=hints[mode];
   $('result').className='tag';$('result').textContent='Loading';
-  $('now').textContent='Reading the recorded delivery…';
+  $('now').textContent=live?'Running a live test. Retries can take up to 10 seconds.':'Reading the recorded delivery…';
   $('position').textContent='0 / 0';$('seek').value=0;
   for(const id of ['attempts','saved','blocked','duration'])$(id).textContent='—';
   for(const id of ['play','seek','download','reset'])$(id).disabled=true;
@@ -169,8 +186,13 @@ async function load(next){
   draw();
   try {
     for(let i=0;i<20;i++){
-      const response=await fetch('/example.json?mode='+mode,{signal:AbortSignal.timeout(12000)});
-      if(!response.ok)throw Error();
+      const response=live ? await fetch('/trial',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({mode,amount}),signal:AbortSignal.timeout(26000)}) :
+        await fetch('/example.json?mode='+mode,{signal:AbortSignal.timeout(12000)});
+      if(!response.ok){
+        const err=await response.json().catch(()=>({}));
+        throw Error(err.detail||'Test unavailable. Try again.');
+      }
       const data=await response.json();
       if(ticket!==generation)return;
       if(['dead','delivered'].includes(data.state)&&data.trace?.length){sample=data;break;}
@@ -187,13 +209,25 @@ async function load(next){
       li.append(btn);$('timeline').append(li);
     });
     for(const id of ['play','seek','download','reset'])$(id).disabled=false;
+    if(live)$('run-info').textContent='Test complete. The isolated database was discarded. Inspect or export the trace below.';
+    $('pin').disabled=$('print').disabled=false;
+    compare();
     $('seek').max=sample.trace.length-1;
     jump(reduced.matches?sample.trace.length-1:0);
     if(!reduced.matches)toggle(true);
-  } catch {
+  } catch(error) {
     if(ticket!==generation)return;
     $('result').textContent='Unavailable';
-    $('now').textContent='Could not load the trace. Select the scenario to try again.';
+    $('now').textContent='Select a scenario or try again.';
+    $('run-info').textContent=live?error.message:'Could not load the recording. Try again.';
+    $('analysis').textContent='No timing data available.';
+  } finally {
+    if(ticket===generation){
+      running=false;
+      $('run').disabled=$('price').disabled=false;
+      $('run').textContent='Run live test ↗';
+      for(const b of document.querySelectorAll('[data-mode]'))b.disabled=false;
+    }
   }
 }
 async function check(){
@@ -221,7 +255,7 @@ $('reset').onclick=()=>jump(0);
 $('seek').oninput=()=>jump(Number($('seek').value));
 $('download').onclick=()=>{
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify({mode,...sample},null,2)],{type:'application/json'}));
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({mode,amount,source:fresh?"live":"recording",...sample},null,2)],{type:'application/json'}));
   a.download='relaylab-'+mode+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 document.addEventListener('keydown',e=>{
@@ -234,4 +268,47 @@ $('check').onclick=check;
 setInterval(()=>{if(!document.hidden)check();},60000);
 new ResizeObserver(resize).observe(canvas);
 requestAnimationFrame(frame);
+$('trial').onsubmit=e=>{e.preventDefault();load(mode,true);};
+function snapshot(){
+  return {name:$('case-name').textContent,elapsed:sample.trace.at(-1).ms,attempts:sample.attempts,
+    outcome:sample.state==='dead'?'Dead letter':'Delivered',times:sample.trace.filter(e=>e.action.startsWith('Attempt ')).map(e=>e.ms)};
+}
+function compare(){
+  const current=snapshot();
+  const list=baseline?[baseline,current]:[current];
+  const ceiling=Math.max(...list.map(e=>e.elapsed),1);
+  $('plot').replaceChildren();
+  for(const [i,event] of list.entries()){
+    const line=document.createElement('div');
+    line.className='timing'+(baseline&&i===0?' reference':'');
+    const label=document.createElement('div');
+    label.textContent=event.name;
+    const small=document.createElement('small');
+    small.textContent=event.outcome+' / '+event.attempts+(event.attempts===1?' attempt':' attempts');
+    label.append(small);
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 1000 30');
+    svg.setAttribute('preserveAspectRatio','none');
+    const rect=(x,y,w,h,fill)=>{
+      const r=document.createElementNS(svg.namespaceURI,'rect');
+      for(const [key,v] of Object.entries({x,y,width:w,height:h,fill}))r.setAttribute(key,v);
+      svg.append(r);
+    };
+    const end=Math.max(3,995*event.elapsed/ceiling);
+    rect(0,9,end,12,'currentColor');
+    for(const t of event.times)rect(995*t/ceiling,0,4,30,'#fffbec');
+    rect(end,0,4,30,'currentColor');
+    const count=document.createElement('b');
+    count.textContent=event.elapsed+' ms';
+    line.append(label,svg,count);$('plot').append(line);
+  }
+  const diff=baseline?current.elapsed-baseline.elapsed:0;
+  $('analysis').textContent=baseline?
+    (diff===0?'Same duration as the baseline.':Math.abs(diff)+' ms '+(diff>0?'longer':'shorter')+' than the baseline.')+
+    ' White marks indicate attempts. Compare the outcome as well as the time.':
+    'White marks indicate attempts. Pin this trace and choose a second scenario to compare them.';
+  $('pin').textContent=baseline?'Clear baseline':'Pin baseline';
+}
+$('pin').onclick=()=>{if(sample){baseline=baseline?null:snapshot();compare();}};
+$('print').onclick=()=>{if(sample){jump(sample.trace.length-1);window.print();}};
 load('lost');check();
