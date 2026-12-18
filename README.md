@@ -1,5 +1,9 @@
 # RelayLab
 
+**[Open workspaces](https://relaylab.onrender.com/workspaces) · [Integration and recovery guide](docs/pilot.md)**
+
+The invite-only pilot supports signed HTTPS webhooks, per-company usage limits and delivery reports. The original test bench below stays isolated. Use non-sensitive events only on free hosting.
+
 **[Live demonstration](https://relaylab.onrender.com)** · [Operator console](https://relaylab.onrender.com/console)
 
 Explore five recorded deliveries in the animated explorer. Select a scenario, pause with Space, scrub through attempts or download a JSON trace. The console adds order submission, search, activity history, replay and manual refresh. It cannot submit orders. The free preview can sleep and its database expires January 17, 2027.

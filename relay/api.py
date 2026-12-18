@@ -36,6 +36,10 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
     security = HTTPBasic(auto_error=False)
     trial_slots = threading.BoundedSemaphore(2)
 
+    from .dispatch import Queue
+    from .workspaces import install
+    queue = Queue(store, os.getenv("RELAY_DATA_KEY") or password)
+
     @asynccontextmanager
     async def lifespan(app):
         with Lab(store=store) as lab:
@@ -49,10 +53,14 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
                 sampler.start()
             lab.start_workers()
             app.state.lab = lab
+            worker = threading.Thread(target=queue.run,args=(lab.stop,),daemon=True)
+            app.state.dispatch = worker
+            worker.start()
             try:
                 yield
             finally:
                 lab.stop.set()
+                worker.join(timeout=12)
                 lab.shutdown()
                 server.join()
                 if public_status:
@@ -122,7 +130,7 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
     def checks():
         workers = app.state.lab.workers
         result = dict(database=False, cache=False,
-                      workers=bool(workers) and all(t.is_alive() for t in workers))
+                      workers=app.state.dispatch.is_alive() and bool(workers) and all(t.is_alive() for t in workers))
         try:
             with store.transaction(False) as db:
                 db.execute('SELECT 1 FROM events LIMIT 1')
@@ -255,6 +263,7 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
             lines.extend([f'# TYPE relay_{name} gauge', f'relay_{name} {value}'])
         return '\n'.join(lines)+'\n'
 
+    install(app,queue,operator,cache,BUDGET)
     return app
 
 

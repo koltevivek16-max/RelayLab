@@ -147,3 +147,100 @@ class SessionTests(unittest.TestCase):
                 self.assertEqual(client.post('/trial',json=body).status_code,429)
                 cache.online=False
                 self.assertEqual(client.post('/trial',json=body).status_code,503)
+
+
+class Workspaces(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        from relay.dispatch import Queue
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.db = Store(Path(tmp)/'teams.sqlite')
+        password = secrets.token_hex(24)
+        self.enterContext(patch.object(Queue,'run',lambda self,stop:stop.wait()))
+        self.enterContext(patch.dict('os.environ',RENDER_EXTERNAL_HOSTNAME='relaylab.onrender.com',
+                                     RENDER_GIT_COMMIT='a'*40,RELAY_DATA_KEY=password))
+        self.q = Queue(self.db,password)
+        self.c = self.enterContext(TestClient(create_app(self.db,Cache(),password)))
+        self.auth = ('operator',password)
+        self.send = self.enterContext(patch('relay.outbound.send',side_effect=self.receive))
+        self.q.step()
+        self.assertEqual(self.c.get('/release-check').json()['state'],'delivered')
+        self.assertEqual(self.c.get('/manage/teams',auth=self.auth).json(),[])
+        self.owner = self.team()
+
+    def receive(self,url,body,headers):
+        path = url.split('onrender.com')[1]
+        self.assertEqual(self.c.post(path,content=body+b' ',headers=headers).status_code,403)
+        return self.c.post(path,content=body,headers=headers).status_code
+
+    def team(self,alert='',quota=5):
+        r = self.c.post('/manage/teams',auth=self.auth,json={'name':'Sample','alert':alert,'quota':quota})
+        return self.join(r.json()['token'])
+
+    def join(self,code):
+        data = {'code':code,'name':'Member'}
+        r = self.c.post('/v1/register',json=data)
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(self.c.post('/v1/register',json=data).status_code,401)
+        return {'Authorization':'Bearer '+r.json()['token']}
+
+    def push(self,user,idem='abc',value=2):
+        return self.c.post('/v1/events',headers={**user,'Idempotency-Key':idem},json={'qty':value})
+
+    def view(self,user):
+        return self.c.get('/v1/dashboard',headers=user).json()
+
+    def test_delivery_limits_tenants(self):
+        other = self.team(quota=1)
+        self.assertEqual(self.push(other).status_code,202)
+        self.assertFalse(self.push(other).json()['fresh'])
+        self.assertEqual(self.push(other,value=3).status_code,409)
+        self.assertEqual(self.push(other,'xyz').status_code,429)
+        self.assertTrue(self.q.step())
+        dashboard = self.view(other)
+        self.assertEqual(dashboard['used'],1)
+        self.assertTrue(dashboard['jobs'][0]['received'])
+        self.assertEqual(dashboard['stats'],{'delivered':1})
+        self.assertEqual(self.view(self.owner)['jobs'],[])
+        self.assertEqual(self.push(self.owner).status_code,202)
+        with self.db.transaction(False) as db:
+            self.assertNotIn('qty',db.execute('SELECT body FROM receipts').fetchone()['body'])
+
+    def test_roles(self):
+        for role in ['publish','viewer','editor']:
+            token = self.c.post('/v1/grants',headers=self.owner,json={'role':role,'label':'User'}).json()['token']
+            user = {'Authorization':'Bearer '+token} if role=='publish' else self.join(token)
+            self.assertEqual(self.push(user,role).status_code,403 if role=='viewer' else 202)
+            self.assertEqual(self.c.get('/v1/dashboard',headers=user).status_code,403 if role=='publish' else 200)
+            self.assertEqual(self.c.get('/v1/signing-key',headers=user).status_code,403)
+            key = next(m['id'] for m in self.view(self.owner)['members'] if m['role']==role)
+            self.assertEqual(self.c.post('/v1/revoke/'+key,json={},headers=self.owner).status_code,200)
+            self.assertEqual(self.push(user).status_code,401)
+
+    def test_retry_failure_alert_replay(self):
+        other = self.team(alert='https://alerts.example/webhook')
+        self.send.side_effect = [503,403,200,200]
+        job = self.push(other).json()['id']
+        self.q.step()
+        self.assertEqual(self.view(other)['stats'],{'retry':1})
+        with self.db.transaction() as db:
+            db.execute('UPDATE jobs SET due=0 WHERE id=?',(job,))
+        self.q.step()
+        self.q.step()
+        self.assertEqual(self.view(other)['jobs'][0]['kind'],'alert')
+        path = '/v1/events/'+job+'/replay'
+        self.assertEqual(self.c.post(path,json={},headers=self.owner).status_code,409)
+        self.assertEqual(self.c.post(path,json={},headers=other).status_code,202)
+        self.q.step()
+        self.assertEqual(self.view(other)['stats'],{'delivered':1})
+
+    def test_destinations(self):
+        from relay import outbound
+        from unittest.mock import patch
+        for url in ['http://example.org','https://localhost','https://127.0.0.1','https://u@host.org','https://a.org:22']:
+            with self.assertRaises(ValueError):
+                outbound.validate(url)
+        with patch('socket.getaddrinfo',return_value=[(0,0,0,0,('10.0.0.1',443))]):
+            with self.assertRaises(ValueError):
+                outbound.DirectHTTPS('example.org').connect()
+        self.assertEqual(self.c.get('/manage/teams').status_code,401)

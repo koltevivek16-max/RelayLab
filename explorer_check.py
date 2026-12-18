@@ -79,6 +79,29 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
         assert page.request.get(origin+'/api/events').status==401
         assert page.request.get(origin+'/example.json?mode=other').status==400
         assert not errors, errors
+        # Disposable local workspace. No remote requests or production credentials.
+        context = browser.new_context(http_credentials={'username':'operator','password':secret})
+        team = context.new_page()
+        team.on('pageerror',lambda exc: errors.append(str(exc)))
+        team.goto(origin+'/workspaces')
+        team.fill('#create [name=name]','Sample')
+        team.fill('#create [name=target]','https://ci.invalid/hook')
+        team.click('#create button')
+        expect(team.locator('#value')).to_contain_text('invite_')
+        code = team.inner_text('#value')
+        team.fill('#join [name=name]','Owner')
+        team.fill('#join [name=code]',code)
+        team.click('#join button')
+        expect(team.locator('#title')).to_have_text('Sample')
+        team.click('#hide')
+        team.click('#push button')
+        expect(team.locator('#stats')).to_contain_text('1 / 500')
+        team.fill('#grant [name=label]','Client')
+        team.click('#grant button')
+        expect(team.locator('#value')).to_contain_text('rl_')
+        team.set_viewport_size({'width':360,'height':800})
+        assert team.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        assert not errors, errors
         browser.close()
         print('PASS: five recordings, controls, status, export and responsive layouts')
     finally:

@@ -1,0 +1,40 @@
+"""Only operator-approved HTTPS routes. Connect to the validated address once."""
+import http.client
+import ipaddress
+import re
+import socket
+import ssl
+from urllib.parse import urlsplit
+
+
+def validate(url):
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?:/[!-~]*)?", url) or any(c in url for c in '#\\'):
+        raise ValueError
+    host = urlsplit(url).hostname
+    if not host or len(host)>253 or '.' not in host or not host.split('.')[-1].isalpha():
+        raise ValueError
+    if any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', part) for part in host.split('.')):
+        raise ValueError
+    return host
+
+
+class DirectHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        ips = [ipaddress.ip_address(row[4][0]) for row in
+               socket.getaddrinfo(self.host, 443, socket.AF_INET, socket.SOCK_STREAM)]
+        if not ips or any(not ip.is_global or ip.is_multicast or ip.is_reserved or
+                          ip in ipaddress.ip_network('168.63.129.16/32') for ip in ips):
+            raise ValueError
+        with socket.create_connection((str(ips[0]),443), timeout=5) as raw:
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+
+def send(url, body, headers):
+    host = validate(url)
+    conn = DirectHTTPS(host, context=ssl.create_default_context(), timeout=5)
+    try:
+        conn.request('POST', url[len('https://'+host):] or '/', body, headers)
+        with conn.getresponse() as response:
+            return response.status
+    finally:
+        conn.close()

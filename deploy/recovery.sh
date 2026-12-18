@@ -11,4 +11,5 @@ query="SELECT count(*), count(DISTINCT event), (SELECT count(*) FROM events), (S
 original=$(docker compose exec -T db psql -U relay -d relay -Atc "$query")
 restored=$(docker compose exec -T db psql -U relay -d restore_check -Atc "$query")
 [[ "$restored" == "$original" && "$restored" == "62|62|62|"* ]]
+test "$(docker compose exec -T db psql -U relay -d restore_check -Atc "SELECT count(*) FROM jobs JOIN usage_month USING(team) WHERE used=1")" = 1
 echo "Restore verified. Orders, unique IDs, events and history rows: $restored"

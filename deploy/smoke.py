@@ -81,3 +81,23 @@ wait_for(lambda:call('/ready')[0]==200)
 assert call(key='blocked')[0]==201
 wait_for(lambda:call()[1]['orders']==62)
 print('PASS: Redis failure and recovery')
+
+# Exercise real PostgreSQL row locking, monthly quotas and the recovery boundary.
+def workspace(path, data=None, authorization='Basic '+token, idem=None):
+    headers = {'Authorization':authorization,'Content-Type':'application/json'}
+    if idem:
+        headers['Idempotency-Key'] = idem
+    request = urllib.request.Request('http://127.0.0.1:8080'+path,headers=headers,
+                                     data=json.dumps(data).encode() if data else None)
+    with urllib.request.urlopen(request,timeout=10) as r:
+        return json.load(r)
+
+
+invite = workspace('/manage/teams',{'name':'Disposable CI','target':'https://ci.invalid/hook'})
+member = workspace('/v1/register',{'name':'Test','code':invite['token']})
+auth = 'Bearer '+member['token']
+with concurrent.futures.ThreadPoolExecutor(6) as clients:
+    rows = list(clients.map(lambda i:workspace('/v1/events',{'qty':1},auth,'same'),range(12)))
+assert sum(row['fresh'] for row in rows)==1 and len({row['id'] for row in rows})==1
+assert workspace('/v1/dashboard',authorization=auth)['used']==1
+print('PASS: workspace concurrency and usage')
