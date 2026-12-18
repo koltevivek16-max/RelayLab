@@ -85,14 +85,14 @@ class Queue:
                        (lease,now+60,row['id']))
         event = row['id']
         stamp = str(int(now))
-        status = 0
+        status = delay = 0
         try:
             url = self.read(row['target'] if row['kind']=='event' else row['alert'])
             body = self.read(row['body']).encode()
             headers = {'Content-Type':'application/json','User-Agent':'RelayLab/3',
                        'Relay-Id':event,'Relay-Timestamp':stamp,
                        'Relay-Signature':signature(self.read(row['secret']),stamp,event,body)}
-            status = outbound.send(url,body,headers)
+            status, delay = outbound.send(url,body,headers)
         except Exception:
             logging.warning('Transport or encryption failure for job %s', event)
         attempt = row['cycle']+1
@@ -102,7 +102,7 @@ class Queue:
             state = 'delivered'
         elif attempt<4 and (status in (0,408,425,429) or status>=500 or (row['team']=='system-release' and status==404)):
             state = 'retry'
-            due += (5,30,120)[attempt-1]+secrets.randbelow(4)
+            due += max(delay,(5,30,120)[attempt-1]+secrets.randbelow(4))
         trace = json.loads(row['trace'])
         trace.append({'at':now,'status':status,'ms':round((time.time()-now)*1000)})
         with self.store.transaction() as db:

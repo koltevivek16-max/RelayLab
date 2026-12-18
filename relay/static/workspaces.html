@@ -18,10 +18,12 @@
 <h2>Operator / routes</h2><p>Approve only destinations you control or have permission to use. Routes are fixed after creation. Leave the destination blank on Render for a signed round trip to the built-in inbox.</p>
 <form id="create" method="post" class="grid"><label>Company<input name="name" maxlength="60" required></label><label>Monthly events<input name="quota" type="number" min="1" max="10000" required value="500"></label>
 <label>Destination URL<input type="url" name="target" placeholder="https://shop.example/hooks"></label><label>Optional failure webhook<input type="url" name="alert" placeholder="https://alerts.example/notify"></label><button>Create &amp; invite owner</button></form>
-<div id="teams"></div></section>
+<div id="teams"></div>
+<h2>Workspace backup</h2><p>Encrypted copy of all workspaces, delivery records, access records and usage. Store it privately. Recovery requires the original server encryption key, separate from your sign-in password.</p>
+<button id="backup">Download encrypted backup ↓</button> <a href="https://github.com/koltevivek16-max/RelayLab/blob/main/docs/pilot.md#workspace-backups">Recovery instructions</a></section>
 <div id="desk" hidden>
 <div id="stats"></div>
-<section><h2>Recent deliveries <button id="download">Export JSON</button></h2><p>Latest 100 · Select a delivery for attempt timing · Updates every 10 seconds</p><div id="jobs"></div></section>
+<section><h2>Recent deliveries <button id="download">Export JSON</button></h2><p>Latest 100 matching deliveries · Select a delivery for attempt timing · Updates every 10 seconds</p><label>Delivery status<select id="state"><option value="all">All statuses</option><option value="dead">Failed · review and replay</option><option value="retry">Awaiting retry</option><option value="delivered">Delivered</option></select></label><div id="jobs"></div></section>
 <div class="grid">
 <section id="compose"><h2>Send an event</h2>
 <form id="push" method="post"><label>JSON body<textarea name="body" rows="7" required spellcheck="false">{"type":"deployment.completed","service":"RelayLab"}</textarea></label><label>Idempotency key<input name="idem" required pattern="[a-zA-Z0-9_\-]{1,80}"></label><button>Queue delivery ↗</button></form></section>

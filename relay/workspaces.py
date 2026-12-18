@@ -104,6 +104,24 @@ def install(app, queue, operator, cache, budget):
     def css():
         return FileResponse(STATIC/'workspaces.css')
 
+    @app.post('/manage/snapshot')
+    def backup(_=Depends(operator)):
+        from fastapi.responses import StreamingResponse
+        from .archive import snapshot
+        limit('snapshots',2)
+        from tempfile import SpooledTemporaryFile
+        from starlette.background import BackgroundTask
+        archive = SpooledTemporaryFile(max_size=2**20)
+        try:
+            archive.writelines(snapshot(queue))
+            size = archive.tell()
+            archive.seek(0)
+        except Exception:
+            archive.close()
+            raise
+        return StreamingResponse(iter(lambda: archive.read(65536),b''),background=BackgroundTask(archive.close),media_type='application/octet-stream',
+            headers={'Content-Length':str(size),'Content-Disposition':'attachment; filename="relaylab.rlbackup"'})
+
     @app.get('/manage/teams')
     def teams(_=Depends(operator)):
         with tx(False) as db:
@@ -157,12 +175,17 @@ def install(app, queue, operator, cache, budget):
                 raise HTTPException(401,'Already redeemed')
             return issue(db,invite['team'],invite['role'],item.name,False)
 
+    def require_active(db,user):
+        # Recheck after serializing writes with revocation and operator reset.
+        if not db.execute('SELECT id FROM members WHERE id=? AND team=? AND active=1',
+                          (user['id'],user['team'])).fetchone():
+            raise HTTPException(403,'Revoked')
+
     @app.post('/v1/grants')
     def grant(item: Grant,user=Depends(owner)):
         with tx() as db:
             db.execute('SELECT id FROM teams WHERE id=?'+lock,(user['team'],))
-            if not db.execute('SELECT id FROM members WHERE id=? AND active=1',(user['id'],)).fetchone():
-                raise HTTPException(403,'Revoked')
+            require_active(db,user)
             if db.execute('SELECT count(*) AS n FROM members WHERE team=? AND active=1',
                           (user['team'],)).fetchone()['n']>=30:
                 raise HTTPException(409,'Revoke an unused grant first')
@@ -172,6 +195,7 @@ def install(app, queue, operator, cache, budget):
     def revoke(key: str,user=Depends(owner)):
         with tx() as db:
             db.execute('SELECT id FROM teams WHERE id=?'+lock,(user['team'],))
+            require_active(db,user)
             if not db.execute("UPDATE members SET active=0 WHERE id=? AND team=? AND role!='owner' AND active=1",
                               (key,user['team'])).rowcount:
                 raise HTTPException(404,'Grant not found')
@@ -184,7 +208,7 @@ def install(app, queue, operator, cache, budget):
                                                  (user['team'],)).fetchone()['secret'])}
 
     @app.get('/v1/dashboard')
-    def dashboard(user=Depends(member)):
+    def dashboard(state: Literal['all','dead','retry','delivered']='all',user=Depends(member)):
         if user['role']=='publish':
             raise HTTPException(403,'Publish-only key')
         team = user['team']
@@ -193,9 +217,9 @@ def install(app, queue, operator, cache, budget):
             data.update(role=user['role'],user=user['label'])
             data['stats'] = {r['state']:r['n'] for r in db.execute(
                 "SELECT state,count(*) AS n FROM jobs WHERE team=? AND kind='event' GROUP BY state",(team,))}
-            data['jobs'] = [dict(r) for r in db.execute("""SELECT id,kind,state,created,tries,trace,
+            data['jobs'] = [dict(r) for r in db.execute("""SELECT id,kind,state,created,due,tries,trace,
                 EXISTS(SELECT 1 FROM receipts r WHERE r.team=jobs.team AND r.id=jobs.id) AS received
-                FROM jobs WHERE team=? ORDER BY created DESC LIMIT 100""",(team,))]
+                FROM jobs WHERE team=? AND (?='all' OR state=?) ORDER BY created DESC LIMIT 100""",(team,state,state))]
             if user['role']=='owner':
                 data['members'] = [dict(r) for r in db.execute(
                     'SELECT id,label,role,expires FROM members WHERE team=? AND active=1',(team,))]
@@ -215,6 +239,7 @@ def install(app, queue, operator, cache, budget):
         team = user['team']
         with tx() as db:
             config = db.execute('SELECT * FROM teams WHERE id=?'+lock,(team,)).fetchone()
+            require_active(db,user)
             if config['paused']:
                 raise HTTPException(409,'Workspace paused')
             old = db.execute('SELECT id,fingerprint FROM jobs WHERE team=? AND idem=?',
@@ -235,6 +260,8 @@ def install(app, queue, operator, cache, budget):
         if user['role'] not in ('editor','owner'):
             raise HTTPException(403,'Editor required')
         with tx() as db:
+            db.execute('SELECT id FROM teams WHERE id=?'+lock,(user['team'],))
+            require_active(db,user)
             if not db.execute("""UPDATE jobs SET state='queued',due=?,cycle=0
                  WHERE team=? AND id=? AND state='dead' AND tries<12 AND kind='event'
                  AND EXISTS(SELECT 1 FROM teams WHERE id=? AND paused=0)""",

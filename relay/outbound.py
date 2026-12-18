@@ -1,5 +1,8 @@
 """Only operator-approved HTTPS routes. Connect to the validated address once."""
 import http.client
+import time
+import math
+from email.utils import parsedate_to_datetime
 import ipaddress
 import re
 import socket
@@ -29,12 +32,24 @@ class DirectHTTPS(http.client.HTTPSConnection):
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
 
 
+def retry_delay(value):
+    """Parse seconds or an HTTP date and bound untrusted delays to one day."""
+    if not value or len(value)>100:
+        return 0
+    try:
+        seconds = int(value) if value.isascii() and value.isdecimal() else math.ceil(
+            parsedate_to_datetime(value).timestamp()-time.time())
+        return max(0,min(seconds,86400))
+    except (TypeError,ValueError,OverflowError,OSError):
+        return 0
+
+
 def send(url, body, headers):
     host = validate(url)
     conn = DirectHTTPS(host, context=ssl.create_default_context(), timeout=5)
     try:
         conn.request('POST', url[len('https://'+host):] or '/', body, headers)
         with conn.getresponse() as response:
-            return response.status
+            return response.status, retry_delay(response.getheader("Retry-After"))
     finally:
         conn.close()

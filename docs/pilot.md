@@ -57,3 +57,27 @@ Restore into an isolated empty database with worker egress disabled. Reconcile r
 ## Revenue experiments
 
 Start with three design partners using their own staging routes. Measure unique events, failed deliveries recovered and time saved debugging. Ask whether they would pay for monitoring and support. A proposed free tier includes 500 events per month. Test interest in a 5,000-event tier at ₹499/month and a 10,000-event tier at ₹999/month. These are hypotheses. No payment processor, subscription collection or charges are enabled. Do not sell service commitments until backups, uptime monitoring, external receiver testing, capacity, support, privacy terms and billing are in place.
+
+## Workspace backups
+
+Sign in as operator, choose **Manage teams**, then **Download encrypted backup** before connecting with a personal key. This is a manual snapshot of all company workspaces, member records, usage, retained jobs, and receipts. It excludes the lab, system check, Redis state, environment settings, and operator sessions. It cannot recover expired records or later changes. The operator endpoint permits two downloads per minute. Keep two private copies and verify them regularly.
+
+Keep the original RELAY_DATA_KEY separately in a password manager. If unset, the required key is the original generated OPERATOR_PASSWORD in the server environment, distinct from the sign-in password. Never send these values over chat or commit them. Losing this key makes recovery impossible. No automatic off-site copies are created.
+
+From a trusted checkout with requirements installed, use the following command to authenticate the archive locally. It prompts for the original encryption root if RELAY_DATA_KEY is absent.
+
+```sh
+python -m relay.archive path/to/snapshot.rlbackup
+```
+
+For disaster recovery, stop workers and set DATABASE_URL privately to a **new, empty** PostgreSQL instance. Use the same encryption root in the CLI and the restored service. Keep the original service stopped during cutover.
+
+```sh
+python -m relay.archive path/to/snapshot.rlbackup --restore
+```
+
+The command rejects populated workspace databases, modified files and missing archive trailers. Restored teams start paused with all memberships disabled. In-flight deliveries are marked dead for review. Inspect destinations, reconcile pending jobs against receiver records and check the signing keys before resuming. If the hostname changes, built-in inbox addresses still refer to the original deployment. Do not resume them until the route is migrated. Use operator **Reset access** to issue new invitations. Rotate publishing keys. Reconcile data created after the snapshot separately.
+
+## Delivery operations
+
+Filter Recent deliveries by failed or awaiting retry to find up to 100 matching records. The earliest retry time includes any valid receiver Retry-After interval or HTTP date, capped at 24 hours. A sleeping service or busy worker can cause later delivery. Long-term storage, monitoring, and a scheduled independent backup target remain necessary for commercial use.

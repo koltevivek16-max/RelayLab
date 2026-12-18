@@ -101,3 +101,9 @@ with concurrent.futures.ThreadPoolExecutor(6) as clients:
 assert sum(row['fresh'] for row in rows)==1 and len({row['id'] for row in rows})==1
 assert workspace('/v1/dashboard',authorization=auth)['used']==1
 print('PASS: workspace concurrency and usage')
+request = urllib.request.Request('http://127.0.0.1:8080/manage/snapshot',data=b'{}',
+    headers={'Authorization':'Basic '+token,'Content-Type':'application/json'})
+with urllib.request.urlopen(request,timeout=10) as result:
+    archive = result.read()
+assert len(archive.splitlines())>=6 and b'Disposable CI' not in archive
+print('PASS: encrypted operator snapshot from PostgreSQL')

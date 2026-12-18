@@ -93,6 +93,9 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
         team.click('#create button')
         expect(team.locator('#value')).to_contain_text('invite_')
         code = team.inner_text('#value')
+        with team.expect_download() as archive:
+            team.click('#backup')
+        assert archive.value.suggested_filename.endswith('.rlbackup')
         team.fill('#join [name=name]','Owner')
         team.fill('#join [name=code]',code)
         team.click('#join button')

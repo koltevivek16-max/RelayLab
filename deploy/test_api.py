@@ -160,7 +160,9 @@ class Workspaces(unittest.TestCase):
         self.enterContext(patch.dict('os.environ',RENDER_EXTERNAL_HOSTNAME='relaylab.onrender.com',
                                      RENDER_GIT_COMMIT='a'*40,RELAY_DATA_KEY=password))
         self.q = Queue(self.db,password)
-        self.c = self.enterContext(TestClient(create_app(self.db,Cache(),password)))
+        self.password_root = password
+        self.cache = Cache()
+        self.c = self.enterContext(TestClient(create_app(self.db,self.cache,password)))
         self.auth = ('operator',password)
         self.send = self.enterContext(patch('relay.outbound.send',side_effect=self.receive))
         self.q.step()
@@ -171,7 +173,7 @@ class Workspaces(unittest.TestCase):
     def receive(self,url,body,headers):
         path = url.split('onrender.com')[1]
         self.assertEqual(self.c.post(path,content=body+b' ',headers=headers).status_code,403)
-        return self.c.post(path,content=body,headers=headers).status_code
+        return self.c.post(path,content=body,headers=headers).status_code,0
 
     def team(self,alert='',quota=5):
         r = self.c.post('/manage/teams',auth=self.auth,json={'name':'Sample','alert':alert,'quota':quota})
@@ -219,7 +221,7 @@ class Workspaces(unittest.TestCase):
 
     def test_retry_failure_alert_replay(self):
         other = self.team(alert='https://alerts.example/webhook')
-        self.send.side_effect = [503,403,200,200]
+        self.send.side_effect = [(503,0),(403,0),(200,0),(200,0)]
         job = self.push(other).json()['id']
         self.q.step()
         self.assertEqual(self.view(other)['stats'],{'retry':1})
@@ -244,3 +246,47 @@ class Workspaces(unittest.TestCase):
             with self.assertRaises(ValueError):
                 outbound.DirectHTTPS('example.org').connect()
         self.assertEqual(self.c.get('/manage/teams').status_code,401)
+
+    def test_backup_restore_and_truncation(self):
+        from relay.archive import restore
+        from relay.dispatch import Queue
+        from cryptography.fernet import InvalidToken
+        from io import BytesIO
+        self.push(self.owner)
+        self.q.step()
+        self.assertEqual(self.c.post('/manage/snapshot',headers=self.owner,json={}).status_code,401)
+        self.cache.count = 0  # The stub shares counters across all Redis keys.
+        result = self.c.post('/manage/snapshot',auth=self.auth,json={})
+        self.assertEqual(result.status_code,200)
+        archive = result.content
+        self.assertNotIn(b'Sample',archive)
+        db = Store(Path(self.db.path).with_name('restore.sqlite'))
+        target = Queue(db,self.password_root)
+        with self.assertRaises(InvalidToken):
+            restore(Queue(db,'wrong'),BytesIO(archive))
+        with self.assertRaises(ValueError):
+            restore(target,BytesIO(archive[:archive.rfind(b'\n',0,-1)+1]))
+        with db.transaction(False) as conn:
+            self.assertEqual(conn.execute('SELECT count(*) FROM teams').fetchone()[0],0)
+        self.assertEqual(restore(target,BytesIO(archive))['rows'],5)
+        with db.transaction(False) as conn:
+            self.assertEqual(conn.execute('SELECT paused FROM teams').fetchone()[0],1)
+            self.assertEqual(conn.execute('SELECT active FROM members').fetchone()[0],0)
+            self.assertEqual(target.read(conn.execute('SELECT body FROM jobs').fetchone()[0]),'{"qty":2}')
+        with self.assertRaises(ValueError):
+            restore(target,BytesIO(archive))
+
+    def test_retry_after_and_filter(self):
+        import time
+        from relay.outbound import retry_delay
+        from email.utils import formatdate
+        self.assertEqual(retry_delay('invalid'),0)
+        self.assertEqual(retry_delay('999999'),86400)
+        self.assertGreater(retry_delay(formatdate(time.time()+100,usegmt=True)),90)
+        self.send.side_effect = [(429,90)]
+        self.push(self.owner)
+        self.q.step()
+        self.assertEqual(self.c.get('/v1/dashboard?state=dead',headers=self.owner).json()['jobs'],[])
+        job = self.c.get('/v1/dashboard?state=retry',headers=self.owner).json()['jobs'][0]
+        self.assertGreater(job['due'],time.time()+85)
+        self.assertFalse(self.q.step())

@@ -106,8 +106,12 @@ $('download').onclick=()=>{
   a.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot.jobs,null,2)],{type:'application/json'}));
   a.download='relay-deliveries.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
+let requestVersion=0;
+$('state').onchange=guard(refresh);
 async function refresh(){
-  const d=await api('/v1/dashboard');
+  const version=++requestVersion;
+  const d=await api('/v1/dashboard?state='+$('state').value);
+  if(version!==requestVersion)return;
   snapshot=d;
   $('title').textContent=d.name;
   $('intro').textContent=d.user+' / '+d.role+' → '+d.destination+' · '+(d.paused?'PAUSED':'Active')+' · Failure alerts '+(d.alerts?'enabled':'off');
@@ -120,12 +124,13 @@ async function refresh(){
   }
   const opened=new Set([...$('jobs').querySelectorAll('details[open]')].map(n=>n.id));
   $('jobs').replaceChildren();
-  if(!d.jobs.length) $('jobs').append(el('p','No deliveries yet. The first event will appear here.'));
+  if(!d.jobs.length) $('jobs').append(el('p','No deliveries match this view.'));
   for(const j of d.jobs){
     const row=el('details'), line=el('summary','','row');
     row.id='job-'+j.id;row.open=opened.has(row.id);
     line.append(el('b',j.kind+' / '+j.id.slice(0,10)),el('strong',j.state,j.state),
       el('small',new Date(j.created*1000).toLocaleString()+' · '+j.tries+' attempts'+(j.received?' · inbox verified':'')));
+    if(j.state==='retry') line.append(el('small',d.paused?'Paused':'Next attempt from '+new Date(j.due*1000).toLocaleString()));
     row.append(line,el('code',j.id));
     for(const a of JSON.parse(j.trace)) row.append(el('p',new Date(a.at*1000).toLocaleString()+' · '+(a.status?'HTTP '+a.status:'Transport failure')+' · '+a.ms+' ms'));
     if(j.kind==='event'&&j.state==='dead'&&j.tries<12&&d.role!=='viewer'&&!d.paused)
@@ -143,6 +148,17 @@ async function refresh(){
   }
 }
 setInterval(()=>{if(key&&!document.hidden)refresh().catch(e=>notice(e.message))},10000);
+$('backup').onclick=guard(async()=>{
+  const response=await fetch('/manage/snapshot',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  if(!response.ok)throw Error(response.status===429?'Wait one minute before another backup.':'Backup failed. Check your operator session.');
+  const file=await response.blob();
+  if(!file.size||file.type!=='application/octet-stream')throw Error('Unexpected backup response');
+  const a=el('a');
+  a.href=URL.createObjectURL(file);
+  a.download='relaylab-'+new Date().toISOString().replace(/[:.]/g,'-')+'.rlbackup';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  notice('Download requested. Verify your backup before relying on it.');
+});
 guard(admin)();
 api('/release-check').then(d=>{
   if(d.state!=='unavailable') $('proof').textContent='Release '+d.commit+' / signed HTTPS round trip · '+
