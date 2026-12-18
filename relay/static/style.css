@@ -265,3 +265,4 @@ nav,.scenarios,.transport,.compare-actions,#trial,#health,#download,#run-info,fo
 main{width:100%;padding:0}
 #comparison{break-inside:avoid}
 }
+.actions{flex-wrap:wrap;max-width:100%}.actions button{white-space:nowrap}.actions [hidden]{display:none}@media(max-width:650px){nav:has(#identity){height:auto;min-height:70px;flex-wrap:wrap;padding:10px 0}}

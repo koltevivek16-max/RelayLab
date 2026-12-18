@@ -154,3 +154,4 @@ if(typeof location!=='undefined' && location.pathname==='/console'){
   }).catch(()=>{});
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 }
+if(typeof location!=='undefined' && location.pathname==='/console') document.getElementById('manage').hidden=false;

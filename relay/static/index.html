@@ -5,7 +5,7 @@
 <div class="navlinks"><a href="#controls" aria-current="page">Console</a><a href="#activity">Activity</a><a href="#log">Events</a></div>
 <small id="status">Connecting</small><b id="identity"></b><button id="logout" hidden>Sign out</button></nav></header>
 <main id="controls"><div class="titlebar"><div><div class="eyebrow">WEBHOOKS <span>/</span> OPERATOR</div><h1>Delivery console</h1></div>
-<div class="actions"><a class="outline" href="/workspaces">Manage teams ↗</a><button class="outline" id="pause" aria-pressed="false">Pause updates</button><button class="outline" id="refresh">Refresh ↻</button></div></div>
+<div class="actions"><a hidden id="manage" class="outline" href="/workspaces">Manage teams ↗</a><button class="outline" id="pause" aria-pressed="false">Pause updates</button><button class="outline" id="refresh">Refresh ↻</button></div></div>
 <form id="send"><label>Failure scenario<select id="mode">
 <option value="lost">Lost confirmation</option><option value="flaky">Two temporary failures</option><option value="offline">Shop offline</option><option value="rejected">Permanent rejection</option><option value="healthy">Healthy delivery</option></select></label>
 <label>Order value (₹)<input type="number" min="1" max="1000000" value="1499" required id="amount"></label>
