@@ -2,6 +2,6 @@ fastapi>=0.128,<1
 uvicorn>=0.35,<1
 psycopg[binary,pool]>=3.2.10,<4
 redis>=6.4,<9
-pydantic>=2.11.9,<3
+pydantic>=2.14.4,<3
 cryptography>=46.0.5,<51
 certifi>=2025.11.12
