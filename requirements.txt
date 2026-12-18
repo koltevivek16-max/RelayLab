@@ -1,5 +1,5 @@
 fastapi>=0.128,<1
-uvicorn>=0.35,<1
+uvicorn>=0.57.0,<1
 psycopg[binary,pool]>=3.2.10,<4
 redis>=6.4,<9
 pydantic>=2.11.9,<3
