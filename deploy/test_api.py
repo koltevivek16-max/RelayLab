@@ -290,3 +290,21 @@ class Workspaces(unittest.TestCase):
         job = self.c.get('/v1/dashboard?state=retry',headers=self.owner).json()['jobs'][0]
         self.assertGreater(job['due'],time.time()+85)
         self.assertFalse(self.q.step())
+
+    def test_automatic_backups(self):
+        from relay.backups import daily, prepare
+        from relay.archive import restore
+        from io import BytesIO
+        vault = Store(Path(self.db.path).with_name('vault.sqlite'))
+        prepare(vault)
+        self.push(self.owner)
+        for day in range(10,20):
+            self.assertTrue(daily(self.q,vault,day*86400))
+            self.assertFalse(daily(self.q,vault,day*86400+1))
+        with vault.transaction(False) as db:
+            rows = db.execute('SELECT day,archive FROM relay_snapshots ORDER BY day').fetchall()
+        self.assertEqual([r['day'] for r in rows],list(range(13,20)))
+        for row in rows:
+            self.assertEqual(restore(self.q,BytesIO(row['archive']),True)['rows'],4)
+        self.assertEqual(self.c.get('/manage/backups',headers=self.owner).status_code,401)
+        self.assertEqual(self.c.get('/manage/backups',auth=self.auth).status_code,200)

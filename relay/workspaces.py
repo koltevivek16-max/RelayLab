@@ -104,6 +104,29 @@ def install(app, queue, operator, cache, budget):
     def css():
         return FileResponse(STATIC/'workspaces.css')
 
+    @app.get('/manage/backups')
+    def list_archives(_=Depends(operator)):
+        scheduler = app.state.backups
+        dates = []
+        if scheduler.last:
+            with scheduler.destination.transaction(False) as db:
+                dates = [dict(r) for r in db.execute(
+                    'SELECT day,created FROM relay_snapshots ORDER BY day DESC')]
+        return {'archives':dates,'external':scheduler.external,'failed':scheduler.failed}
+
+    @app.post('/manage/backups/{day}')
+    def archived(day: int,_=Depends(operator)):
+        from fastapi.responses import Response
+        limit('archive-download',10)
+        scheduler = app.state.backups
+        if not scheduler.last:
+            raise HTTPException(503,'Backups unavailable')
+        with scheduler.destination.transaction(False) as db:
+            row = db.execute('SELECT archive FROM relay_snapshots WHERE day=?',(day,)).fetchone()
+            if not row:
+                raise HTTPException(404,'Archive not found')
+            return Response(bytes(row['archive']),media_type='application/octet-stream')
+
     @app.post('/manage/snapshot')
     def backup(_=Depends(operator)):
         from fastapi.responses import StreamingResponse
@@ -309,4 +332,6 @@ def install(app, queue, operator, cache, budget):
             row = db.execute("""SELECT j.state,j.tries,r.received FROM jobs j
                LEFT JOIN receipts r ON j.id=r.id AND j.team=r.team WHERE j.team=? AND j.idem=?""",
                (proof,commit)).fetchone()
-            return {'commit':commit[:7],**dict(row)} if row else {'state':'unavailable'}
+            backup = app.state.backups
+            status = 'failed' if backup.failed else 'verified' if backup.last else 'pending'
+            return {'commit':commit[:7],**dict(row),'backup':status} if row else {'state':'unavailable'}

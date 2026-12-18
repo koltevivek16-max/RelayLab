@@ -20,7 +20,7 @@
 <label>Destination URL<input type="url" name="target" placeholder="https://shop.example/hooks"></label><label>Optional failure webhook<input type="url" name="alert" placeholder="https://alerts.example/notify"></label><button>Create &amp; invite owner</button></form>
 <div id="teams"></div>
 <h2>Workspace backup</h2><p>Encrypted copy of all workspaces, delivery records, access records and usage. Store it privately. Recovery requires the original server encryption key, separate from your sign-in password.</p>
-<button id="backup">Download encrypted backup ↓</button> <a href="https://github.com/koltevivek16-max/RelayLab/blob/main/docs/pilot.md#workspace-backups">Recovery instructions</a></section>
+<div id="archives"></div><button id="backup">Download encrypted backup ↓</button> <a href="https://github.com/koltevivek16-max/RelayLab/blob/main/docs/pilot.md#workspace-backups">Recovery instructions</a></section>
 <div id="desk" hidden>
 <div id="stats"></div>
 <section><h2>Recent deliveries <button id="download">Export JSON</button></h2><p>Latest 100 matching deliveries · Select a delivery for attempt timing · Updates every 10 seconds</p><label>Delivery status<select id="state"><option value="all">All statuses</option><option value="dead">Failed · review and replay</option><option value="retry">Awaiting retry</option><option value="delivered">Delivered</option></select></label><div id="jobs"></div></section>

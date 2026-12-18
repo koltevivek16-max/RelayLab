@@ -26,15 +26,20 @@ class PostgresStore(Store):
     amount_sql = "(body::jsonb->>'amount')::integer"
     recorded_sql = "(EXISTS(SELECT 1 FROM orders WHERE event=events.id))::integer"
 
-    def __init__(self, dsn, clock=time.time):
+    def __init__(self, dsn, clock=time.time, backup_only=False):
         self.clock = clock
+        self.backup_only = backup_only
         self.pool = ConnectionPool(dsn, min_size=2, max_size=12, timeout=4,
                                    kwargs={'row_factory': dict_row, 'connect_timeout': 4,
                                            'options': '-c statement_timeout=4500'}, open=False)
         self.pool.open(wait=True, timeout=20)
+        if backup_only:
+            return
         try:
             with self.pool.connection() as conn:
                 conn.execute('SELECT pg_advisory_xact_lock(719684)')
+                conn.execute('CREATE TABLE IF NOT EXISTS relay_gate(id integer PRIMARY KEY, frozen integer NOT NULL)')
+                conn.execute('INSERT INTO relay_gate VALUES(1,0) ON CONFLICT DO NOTHING')
                 conn.execute('CREATE TABLE IF NOT EXISTS migrations(version integer PRIMARY KEY)')
                 if not conn.execute('SELECT 1 FROM migrations WHERE version=1').fetchone():
                     conn.execute("""
@@ -64,6 +69,9 @@ class PostgresStore(Store):
             with self.pool.connection() as conn:
                 if not write:
                     conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+                elif not self.backup_only:
+                    if conn.execute('SELECT frozen FROM relay_gate WHERE id=1 FOR SHARE').fetchone()['frozen']:
+                        raise sqlite3.OperationalError('Migration in progress')
                 yield Session(conn)
         except (psycopg.Error, PoolTimeout) as exc:
             raise sqlite3.OperationalError('PostgreSQL unavailable') from exc

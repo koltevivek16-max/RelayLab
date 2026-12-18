@@ -56,11 +56,17 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
             worker = threading.Thread(target=queue.run,args=(lab.stop,),daemon=True)
             app.state.dispatch = worker
             worker.start()
+            from .backups import Scheduler, prepare
+            prepare(store)
+            app.state.backups = Scheduler(queue)
+            clock = threading.Thread(target=app.state.backups.run,args=(lab.stop,),daemon=True)
+            clock.start()
             try:
                 yield
             finally:
                 lab.stop.set()
                 worker.join(timeout=12)
+                clock.join(timeout=12)
                 lab.shutdown()
                 server.join()
                 if public_status:
@@ -269,9 +275,9 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
 
 def factory():
     from redis import Redis
-    from .postgres import PostgresStore
+    from .transfer import select_store
     cache = Redis.from_url(os.environ['REDIS_URL'], socket_timeout=2, socket_connect_timeout=2)
     verifier = os.getenv('RELAY_VERIFIER')
     access = Access(os.environ['OPERATOR_NAME'],verifier) if verifier else None
-    return create_app(PostgresStore(os.environ['DATABASE_URL']),cache,os.environ['OPERATOR_PASSWORD'],
+    return create_app(select_store(os.environ),cache,os.environ['OPERATOR_PASSWORD'],
                       public_status=os.getenv('PUBLIC_STATUS') == '1',access=access)

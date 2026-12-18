@@ -53,6 +53,7 @@ async function admin(){
   if(!(await fetch('/auth/me')).ok && !['localhost','127.0.0.1'].includes(location.hostname)) return;
   const teams=await api('/manage/teams');
   $('admin').hidden=false;
+  showArchives().catch(()=>{$('archives').textContent='Could not load backup history.'});
   $('teams').replaceChildren();
   for(const t of teams){
     const row=el('div','','row'), input=el('input');
@@ -148,17 +149,30 @@ async function refresh(){
   }
 }
 setInterval(()=>{if(key&&!document.hidden)refresh().catch(e=>notice(e.message))},10000);
-$('backup').onclick=guard(async()=>{
-  const response=await fetch('/manage/snapshot',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+async function showArchives(){
+  const d=await api('/manage/backups');
+  const panel=$('archives');
+  panel.replaceChildren(el('p',d.external?'Separate backup connection configured.':'Stored in the same database. Download a copy before database expiry.'));
+  if(d.failed)panel.append(el('strong','Backup failed. Automatic retry is scheduled.'));
+  if(!d.archives.length)panel.append(el('p','No automatic copy yet. Refresh to check again.'));
+  for(const item of d.archives){
+    const row=el('div','','row');
+    row.append(el('b',new Date(item.created*1000).toLocaleString()),control('Download snapshot',()=>downloadArchive('/manage/backups/'+item.day,item.created*1000)));
+    panel.append(row);
+  }
+}
+$('backup').onclick=guard(()=>downloadArchive('/manage/snapshot',Date.now()));
+async function downloadArchive(path,stamp){
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
   if(!response.ok)throw Error(response.status===429?'Wait one minute before another backup.':'Backup failed. Check your operator session.');
   const file=await response.blob();
   if(!file.size||file.type!=='application/octet-stream')throw Error('Unexpected backup response');
   const a=el('a');
   a.href=URL.createObjectURL(file);
-  a.download='relaylab-'+new Date().toISOString().replace(/[:.]/g,'-')+'.rlbackup';
+  a.download='relaylab-'+new Date(stamp).toISOString().replace(/[:.]/g,'-')+'.rlbackup';
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
   notice('Download requested. Verify your backup before relying on it.');
-});
+}
 guard(admin)();
 api('/release-check').then(d=>{
   if(d.state!=='unavailable') $('proof').textContent='Release '+d.commit+' / signed HTTPS round trip · '+
