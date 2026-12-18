@@ -55,10 +55,16 @@ class Scheduler:
         self.failed = False
         self.last = None
 
+    def save_local(self):
+        prepare(self.queue.store)
+        daily(self.queue,self.queue.store)
+
     def run(self,stop):
         try:
             while not stop.is_set():
                 try:
+                    if self.external:
+                        self.save_local()
                     if self.destination is None:
                         if self.external:
                             from .postgres import PostgresStore
@@ -73,7 +79,9 @@ class Scheduler:
                 except Exception:
                     self.failed = True
                     logging.error('Automatic backup unavailable. Retrying in five minutes.')
-                stop.wait(300 if self.failed else 900)
+                # Avoid waking a sleeping backup database after today's verified write.
+                remaining = 86400 - (time.time() % 86400)
+                stop.wait(300 if self.failed else max(1,remaining))
         finally:
             if self.external and self.destination:
                 self.destination.pool.close()

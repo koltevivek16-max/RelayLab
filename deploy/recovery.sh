@@ -17,6 +17,11 @@ docker compose exec -T db createdb -U relay migration_check
 docker compose exec -T app python - <<'PY'
 import os, sqlite3
 from relay.transfer import migrate, TABLES, fingerprint
+from relay.transfer import secure
+from psycopg.conninfo import conninfo_to_dict
+import ssl
+config=conninfo_to_dict(secure("postgresql://example.org/db?sslmode=require"))
+assert config["sslmode"]=="verify-full" and ssl.create_default_context(cafile=config["sslrootcert"]).get_ca_certs()
 from relay.postgres import PostgresStore
 from relay.backups import prepare
 from relay.dispatch import Queue

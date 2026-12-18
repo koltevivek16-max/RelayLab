@@ -334,4 +334,6 @@ def install(app, queue, operator, cache, budget):
                (proof,commit)).fetchone()
             backup = app.state.backups
             status = 'failed' if backup.failed else 'verified' if backup.last else 'pending'
-            return {'commit':commit[:7],**dict(row),'backup':status} if row else {'state':'unavailable'}
+            return {'commit':commit[:7],**dict(row),'backup':status,
+                    'separate_backup':backup.external,
+                    'migration_complete':bool(os.getenv('RELAY_PRIMARY_URL'))} if row else {'state':'unavailable'}

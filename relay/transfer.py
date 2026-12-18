@@ -1,4 +1,5 @@
 """One-time verified PostgreSQL cutover. Only enabled by explicit server configuration."""
+import certifi
 import hashlib
 import json
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -14,7 +15,7 @@ def secure(url):
     config = conninfo_to_dict(url)
     if not config.get('host') or config['host'].startswith('/') or '-pooler.' in config['host']:
         raise ValueError('Use a direct TLS database endpoint')
-    return make_conninfo(url,sslmode='verify-full',sslrootcert='system')
+    return make_conninfo(url,sslmode='verify-full',sslrootcert=certifi.where())
 
 
 def fingerprint(conn,table):

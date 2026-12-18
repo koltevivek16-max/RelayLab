@@ -308,3 +308,34 @@ class Workspaces(unittest.TestCase):
             self.assertEqual(restore(self.q,BytesIO(row['archive']),True)['rows'],4)
         self.assertEqual(self.c.get('/manage/backups',headers=self.owner).status_code,401)
         self.assertEqual(self.c.get('/manage/backups',auth=self.auth).status_code,200)
+
+
+    def test_local_archive_survives_external_failure(self):
+        import threading
+        from unittest.mock import patch
+        from relay.backups import Scheduler, latest
+        with patch.dict('os.environ',RELAY_BACKUP_URL='invalid'):
+            scheduler = Scheduler(self.q)
+        stop = threading.Event()
+        def fail_remote(*args):
+            stop.set()
+            raise ConnectionError()
+        from relay.backups import prepare
+        prepare(self.db)
+        with self.db.transaction() as db:
+            db.execute('DELETE FROM relay_snapshots')
+        calls = [0]
+        def simulate(store):
+            calls[0] += 1
+            if calls[0]>1:
+                fail_remote()
+            prepare(store)
+        class Unavailable:
+            class pool:
+                @staticmethod
+                def close(): pass
+        scheduler.destination = Unavailable()
+        with patch('relay.backups.prepare',side_effect=simulate):
+            scheduler.run(stop)
+        self.assertTrue(scheduler.failed)
+        self.assertIsNotNone(latest(self.db))

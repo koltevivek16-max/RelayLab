@@ -84,7 +84,7 @@ Filter Recent deliveries by failed or awaiting retry to find up to 100 matching 
 
 ## Automatic snapshots and PostgreSQL migration
 
-The running application saves one encrypted workspace snapshot per UTC day, catches up on waking, and retains the latest seven successful days. It checks every 15 minutes and retries failures after five minutes while awake. It authenticates and reads back each copy. Limit 16 MiB per archive. If the limit is reached, existing backups remain available. The operator can download dated files from Manage teams. These are workspace archives with the recovery safeguards above, not full database dumps.
+The running application saves one encrypted workspace snapshot per UTC day, catches up on waking, and retains the latest seven successful days. It runs at startup and at UTC midnight while awake, and retries failures after five minutes. With a separate destination it also keeps a local copy. It authenticates and reads back each copy. Limit 16 MiB per archive. If the limit is reached, existing backups remain available. The operator can download dated files from Manage teams. These are workspace archives with the recovery safeguards above, not full database dumps.
 
 Without RELAY_BACKUP_URL the archives are in the same database and disappear with it. Use a separate empty PostgreSQL project with a direct TLS URL in RELAY_BACKUP_URL for independent storage. Keep offline downloads and the original encryption root separately. Never put URLs or keys in git. Ensure the free storage, compute and transfer allowances are sufficient. Do not enable automatic paid upgrades.
 
