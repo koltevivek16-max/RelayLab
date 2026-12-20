@@ -257,6 +257,16 @@ async function check(){
   $('summary').textContent=ok?'All systems online':'Check service health';
   $('summary').className='healthlink '+(ok?'good':'bad');
   $('last').textContent='Checked at '+new Date().toLocaleTimeString();
+  let recovery='Release and backup status unavailable';
+  try{
+    const res=await fetch('/release-check',{signal:AbortSignal.timeout(10000)});
+    if(res.ok){
+      const d=await res.json();
+      const proof=d.state==='delivered'&&d.received?'Receipt confirmed':'Receipt pending';
+      recovery=proof+' · '+(d.backup==='verified'&&d.separate_backup===true?'Separate backup verified':'Separate backup unconfirmed');
+    }
+  }catch{}
+  $('recovery').textContent=recovery;
   $('check').disabled=false;
 }
 $('scenarios').onclick=e=>{const b=e.target.closest('[data-mode]');if(b)load(b.dataset.mode);};

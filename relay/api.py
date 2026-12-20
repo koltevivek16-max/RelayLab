@@ -102,7 +102,7 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
             raise HTTPException(429, 'Write limit exceeded', headers={'Retry-After':str(max(1,ttl))})
 
     @app.middleware('http')
-    async def guard(request: Request, call_next):
+    async def validate_request(request: Request, call_next):
         if request.method == 'POST':
             if request.headers.get('sec-fetch-site') in ('cross-site','same-site'):
                 return JSONResponse({'error':'Use same origin'},403)
@@ -111,6 +111,11 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
             size = request.headers.get('content-length','')
             if not size.isdigit() or len(size)>5 or int(size)>4096 or 'transfer-encoding' in request.headers:
                 return JSONResponse({'error':'Expected at most 4096 bytes'},413)
+        return await call_next(request)
+
+    @app.middleware('http')
+    async def guard(request: Request, call_next):
+        # Apply the same browser protections to early validation failures.
         response = await call_next(request)
         response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=(), payment=()'
         response.headers['X-Frame-Options']='DENY'

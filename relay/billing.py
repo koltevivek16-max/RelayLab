@@ -85,6 +85,15 @@ def provider(method,path,body=None):
         conn.close()
 
 
+def verify_plan(period,plan):
+    detail=provider('GET','plans/'+plan)
+    item=detail.get('item')
+    if (detail.get('id')!=plan or detail.get('period')!=period or detail.get('interval')!=1
+            or not isinstance(item,dict) or item.get('currency')!='INR'
+            or item.get('amount')!=PRICES[period]):
+        raise HTTPException(409,'Test plan ID, currency, amount or interval does not match.')
+
+
 def gateway(current,request):
     period=request.period
     plan=plans().get(period)
@@ -93,11 +102,7 @@ def gateway(current,request):
     if request.action=='create':
         if current and current.get('status') not in ('cancelled','completed','expired'):
             raise HTTPException(409,'A test subscription already exists.')
-        detail=provider('GET','plans/'+plan)
-        item=detail.get('item') or {}
-        if (detail.get('period')!=period or detail.get('interval')!=1 or
-                item.get('currency')!='INR' or item.get('amount')!=PRICES[period]):
-            raise HTTPException(409,'Test plan currency, amount or interval does not match.')
+        verify_plan(period,plan)
         result=provider('POST','subscriptions',dict(plan_id=plan,customer_notify=False,
                         total_count=12 if period=='monthly' else 2,quantity=1))
     else:
@@ -109,8 +114,11 @@ def gateway(current,request):
                 if request.action=='cancel' else provider('GET',path))
         if result.get('id')!=sid:
             raise HTTPException(502,'Mismatched test subscription.')
-    if (not re.fullmatch('sub_[a-zA-Z0-9]+',result.get('id','')) or result.get('plan_id')!=plan
-            or not isinstance(result.get('status'),str)):
+    count=result.get('paid_count',0)
+    if (not isinstance(result.get('id'),str) or not re.fullmatch('sub_[a-zA-Z0-9]+',result['id'])
+            or result.get('plan_id')!=plan or type(count) is not int or count<0
+            or result.get('status') not in ('created','authenticated','active','pending','halted',
+                                             'paused','cancelled','completed','expired')):
         raise HTTPException(502,'Unexpected test response.')
     return dict(id=result['id'],status=result['status'],paid_count=result.get('paid_count',0))
 
@@ -154,6 +162,28 @@ def install(app,cache,operator,write_access):
     @app.post('/manage/billing')
     def simulate(item:Action,_=Depends(write_access)):
         return update('simulation',item,advance)
+
+    @app.post('/manage/billing/razorpay/{period}/{operation}')
+    def inspect_test(period:Literal['monthly','yearly'], operation:Literal['verify','checkout'],
+                     _=Depends(write_access)):
+        plan=plans().get(period)
+        if not plan:
+            raise HTTPException(503,'Configure a Razorpay test plan first.')
+        verify_plan(period,plan)
+        if operation=='verify':
+            return {'verified':True,'amount':PRICES[period],'currency':'INR'}
+        # Fetch a fresh provider link only on request. Never persist it in Redis.
+        state=read('gateway:'+period)
+        sid=state.get('id','')
+        if state.get('status')!='created' or not re.fullmatch('sub_[a-zA-Z0-9]+',sid):
+            raise HTTPException(409,'Refresh the test subscription before checkout.')
+        remote=provider('GET','subscriptions/'+sid)
+        url=remote.get('short_url')
+        if (remote.get('id')!=sid or remote.get('plan_id')!=plan or remote.get('status')!='created'
+                or remote.get('quantity')!=1 or not isinstance(url,str)
+                or not re.fullmatch(r'https://rzp[.]io(?:/[-_a-zA-Z0-9]+){1,4}',url)):
+            raise HTTPException(409,'Checkout unavailable. Check your Razorpay test dashboard.')
+        return {'url':url}
 
     @app.post('/manage/billing/razorpay')
     def test_subscription(item:GatewayAction,_=Depends(write_access)):

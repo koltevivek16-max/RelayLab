@@ -25,6 +25,33 @@ function action(panel,text,body,remote=false){
   };
   panel.append(button);
 }
+function inspect(row,period,operation){
+  const button=node('button',operation==='verify'?'Verify test plan':'Get test checkout');
+  const result=node('span','');
+  button.onclick=async()=>{
+    if(busy)return;
+    busy=true;
+    button.disabled=true;
+    result.textContent='Checking Razorpay…';
+    try{
+      const data=await request('/manage/billing/razorpay/'+period+'/'+operation,{});
+      if(operation==='verify'){
+        result.textContent='Verified · '+money(data.amount)+' / '+period;
+      }else{
+        const url=new URL(data.url);
+        if(url.origin!=='https://rzp.io'||url.username||url.password)throw Error('Invalid checkout destination.');
+        const link=node('a','Open Razorpay test checkout ↗');
+        link.href=url.href;
+        link.target='_blank';
+        link.rel='noopener noreferrer';
+        result.replaceChildren(link);
+        setTimeout(()=>link.remove(),60000);
+      }
+    }catch(e){result.textContent=e.message}
+    finally{busy=false;button.disabled=false}
+  };
+  row.append(button,result);
+}
 async function refresh(){
   const {simulation:s,prices,gateway}=await request();
   const invoices=s.invoices||[],paid=invoices.reduce((sum,i)=>sum+(i.paid?i.amount:0),0);
@@ -64,6 +91,9 @@ async function refresh(){
   if(!Object.keys(gateway).length)panel.append(node('p','Disconnected. The simulator works without credentials. Add test keys and a matching plan privately in Render to enable the gateway.'));
   for(const [period,state] of Object.entries(gateway)){
     const row=node('div',period+' · '+(state.status||'Available')+' · '+(state.id||''));row.className='row';
+    inspect(row,period,'verify');
+    if(state.status==='created')inspect(row,period,'checkout');
+    if(state.id)row.append(node('small','Test payments recorded · '+state.paid_count));
     for(const name of (!state.id||['expired','completed','cancelled'].includes(state.status)?['create']:['refresh','cancel'])){
       action(row,name+' test subscription',{period,action:name,revision:state.revision||'new'},true);
     }panel.append(row);

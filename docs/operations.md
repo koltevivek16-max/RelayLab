@@ -58,3 +58,25 @@ Verify the restored orders, history and schema against the backup point before c
 ## Before external deployment
 
 Use a hosting environment with persistent PostgreSQL, Redis and support for long-running Python processes. Terminate TLS, add identity-based access and ingress throttling, isolate the internal receiver, restrict database roles, configure secret rotation and define backup retention. Add an external readiness monitor, alert on sustained queue age and dead letters, and validate workload-specific targets. A static host cannot run this stack. Dependencies have version ranges, so capture and review a locked build and image digests for a release.
+
+## Availability, gateway and review scope
+
+The public monitor runs every six hours and can also be started manually from Actions.
+It checks readiness, response protections, the existing release receipt and backup status.
+It retries cold starts and reports which checks failed. It never sends a customer event.
+A receipt proves delivery for the release, not continued uptime. Free instances can sleep,
+which also delays background retries until the service wakes.
+
+The runtime dependency workflow checks fresh Python 3.12 resolutions against published
+advisories weekly and when the dependency configuration changes. It reads package names
+and versions only. It does not inspect the deployed container, host OS or customer data.
+Review failures in Actions. Arrange a separate independent review before handling paid traffic.
+
+In the private billing panel use Razorpay test credentials only. Set RAZORPAY_TEST_KEY_ID
+and RAZORPAY_TEST_KEY_SECRET in the service environment and configure a matching
+RAZORPAY_TEST_MONTHLY_PLAN or RAZORPAY_TEST_YEARLY_PLAN. Verify the plan, create a
+test subscription, get its checkout link and confirm the test indicator on Razorpay.
+Use only synthetic test details. Refresh status after authorization. If a link is missing
+or a request times out, reconcile through the provider test dashboard before retrying.
+The local link disappears after 60 seconds, which does not revoke the provider URL.
+No checkout result grants workspace access. Live billing is disabled.

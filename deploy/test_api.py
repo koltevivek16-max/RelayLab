@@ -83,6 +83,38 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(all(i['paid'] for i in result['invoices']))
         self.assertEqual(self.client.get('/manage/teams').json(),[])
 
+    def test_protected_test_checkout(self):
+        from unittest.mock import patch
+        path='/manage/billing/razorpay/monthly/'
+        self.assertEqual(self.client.post(path+'checkout',json={},auth=None).status_code,401)
+        plan=dict(id='plan_123',period='monthly',interval=1,item=dict(currency='INR',amount=49900))
+        sub=dict(id='sub_456',plan_id='plan_123',quantity=1,status='created',
+                 short_url='https://rzp.io/i/example',email='private')
+        with patch.dict('os.environ',RAZORPAY_TEST_KEY_ID='rzp_test_fake',
+                        RAZORPAY_TEST_KEY_SECRET='stub',RAZORPAY_TEST_MONTHLY_PLAN='plan_123'), patch('relay.billing.provider') as api:
+            api.side_effect=[plan,plan,sub,plan,sub]
+            self.assertTrue(self.client.post(path+'verify',json={}).json()['verified'])
+            payload=dict(action='create',period='monthly',revision='new')
+            self.assertEqual(self.client.post('/manage/billing/razorpay',json=payload).status_code,200)
+            self.assertEqual(self.client.post(path+'checkout',json={}).json(),{'url':sub['short_url']})
+            self.assertNotIn('example',str(self.cache.data))
+            self.assertNotIn('private',str(self.cache.data))
+            for change in [dict(short_url='https://example.invalid/i/x'),dict(id='sub_other'),
+                           dict(status='active'),dict(quantity=2),dict(plan_id='plan_other')]:
+                self.cache.count=0
+                api.side_effect=[plan,{**sub,**change}]
+                self.assertEqual(self.client.post(path+'checkout',json={}).status_code,409)
+            self.cache.count=0
+            api.side_effect=[{**plan,'interval':2}]
+            self.assertEqual(self.client.post(path+'verify',json={}).status_code,409)
+            self.assertEqual(self.client.get('/manage/teams').json(),[])
+
+    def test_early_error_headers(self):
+        response=self.client.post('/manage/billing',content='broken')
+        self.assertEqual(response.status_code,415)
+        self.assertEqual(response.headers['cache-control'],'no-store')
+        self.assertEqual(response.headers['x-frame-options'],'DENY')
+
     def test_limits(self):
         self.assertEqual(self.send().status_code,201)
         self.assertEqual(self.send().status_code,200)
@@ -476,7 +508,7 @@ class GatewayTests(unittest.TestCase):
                 gateway({},create)
             with patch.dict('os.environ',RAZORPAY_TEST_KEY_ID='rzp_test_fake'),patch('relay.billing.provider') as api:
                 data={'id':'sub_456','plan_id':'plan_123','status':'created','email':'private'}
-                api.side_effect=[{'period':'monthly','interval':1,'item':{'amount':49900,'currency':'INR'}},data,
+                api.side_effect=[{'id':'plan_123','period':'monthly','interval':1,'item':{'amount':49900,'currency':'INR'}},data,
                                  {**data,'status':'active'},{**data,'status':'cancelled'}]
                 result=gateway({},create)
                 self.assertNotIn('email',result)
@@ -487,6 +519,32 @@ class GatewayTests(unittest.TestCase):
 
 
 class Monitoring(unittest.TestCase):
+    def test_monitor_retries_cold_start_and_stops(self):
+        from deploy.check_health import monitor
+        from unittest.mock import patch
+        with patch('deploy.check_health.time.sleep') as sleep, patch('deploy.check_health.report') as report:
+            report.side_effect=[TimeoutError(),['readiness'],[]]
+            self.assertTrue(monitor())
+            self.assertEqual(sleep.call_count,3)
+            report.side_effect=[['backup verification']]*4
+            self.assertFalse(monitor())
+
+    def test_monitor_validates_headers(self):
+        from deploy.check_health import get
+        from unittest.mock import patch
+        with patch('deploy.check_health.http.client.HTTPSConnection') as connection:
+            response=connection.return_value.getresponse.return_value
+            response.status=200
+            headers={'Content-Type':'application/json','X-Frame-Options':'DENY',
+                     'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
+            response.getheader.side_effect=headers.get
+            response.read.return_value=b'{"status":"ready"}'
+            self.assertEqual(get('/ready')['status'],'ready')
+            del headers['X-Frame-Options']
+            with self.assertRaises(ValueError):
+                get('/ready')
+            self.assertEqual(connection.return_value.close.call_count,2)
+
     def test_failed_dependency_cannot_report_healthy(self):
         from deploy.check_health import check
         from unittest.mock import patch
