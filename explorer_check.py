@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
         page.on('pageerror',lambda exc: errors.append(str(exc)))
         page.goto(origin)
         expect(page.locator('#summary')).to_have_text('All systems online')
+        expect(page.locator('#recovery')).to_contain_text('Separate backup unconfirmed')
         expect(page.locator('#play')).to_be_enabled(timeout=10000)
         page.keyboard.press('Space')
         expect(page.locator('#play')).to_have_attribute('aria-label','Play')
@@ -135,6 +136,24 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
         billing.on('dialog',lambda d:d.accept())
         billing.get_by_text('Cancel subscription',exact=True).click()
         expect(billing.locator('#stats')).to_contain_text('cancelled')
+        # Exercise hosted checkout rendering without contacting a payment service.
+        def test_gateway(route):
+            path=route.request.url.split('/manage/billing',1)[1]
+            if path=='/razorpay/monthly/verify':
+                route.fulfill(json={'verified':True,'amount':49900,'currency':'INR'})
+            elif path=='/razorpay/monthly/checkout':
+                route.fulfill(json={'url':'https://rzp.io/i/example'})
+            else:
+                route.fulfill(json={'simulation':{},'prices':{'monthly':49900,'yearly':499000},
+                                    'gateway':{'monthly':{'id':'sub_sample','status':'created','paid_count':0}}})
+        billing.route('**/manage/billing**',test_gateway)
+        billing.reload()
+        billing.get_by_text('Verify test plan',exact=True).click()
+        expect(billing.locator('#gateway')).to_contain_text('Verified')
+        billing.get_by_text('Get test checkout',exact=True).click()
+        expect(billing.locator('#gateway a')).to_have_attribute('href','https://rzp.io/i/example')
+        expect(billing.locator('#gateway a')).to_have_attribute('rel','noopener noreferrer')
+        assert billing.evaluate('document.documentElement.scrollWidth <= innerWidth')
         billing.close()
         team.fill('#signin [name=key]','rl_invalid')
         team.click('#signin button')

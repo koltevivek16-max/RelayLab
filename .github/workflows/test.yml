@@ -4,6 +4,7 @@ permissions:
   contents: read
 jobs:
   test:
+    timeout-minutes: 8
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -21,6 +22,7 @@ jobs:
           node-version: '22'
       - run: python integration.py
   browser:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
