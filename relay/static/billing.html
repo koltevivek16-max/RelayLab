@@ -1,9 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Billing sandbox · RelayLab</title><link rel="stylesheet" href="/workspaces.css"><script defer src="/billing.js"></script></head>
-<body><header><nav><a href="/" class="brand"><i></i> RelayLab</a><a href="/workspaces">← Workspaces</a></nav></header>
+<body class="billing"><header><nav><a href="/" class="brand"><i></i> RelayLab</a><a href="/workspaces">← Workspaces</a></nav></header>
 <main><div class="kicker">OPERATOR / TEST MODE ONLY</div><h1>Billing sandbox<span>.</span></h1>
 <p>Practice a subscription cycle with sample prices. No money moves. Customer access and workspace limits stay unchanged.</p>
-<div id="message" role="alert"></div><div id="stats"></div>
+<div id="message" role="alert"></div><div id="stats"></div><section id="cashflow"><div class="readout"><small>INVOICE HISTORY</small><small id="paid-ratio"></small></div><div id="ledger"></div></section>
 <div class="grid"><section><h2>Subscription simulator</h2>
 <label>Example plan<select id="period"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
 <div id="actions" class="row"></div><p>One shared test run. State expires after 24 hours of inactivity. Starting a new run replaces the previous one.</p></section>

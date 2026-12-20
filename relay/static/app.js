@@ -15,7 +15,8 @@ async function api(path, data, key) {
     ...(key ? {'Idempotency-Key':key} : {})}, body:JSON.stringify(data)} : {};
   const response = await fetch('/api/events'+path,{...opts,signal:AbortSignal.timeout(10000)});
   if(response.status===401 && typeof location!=='undefined' && location.pathname==='/console'){location.replace('/console');throw Error('Session expired');}
-  const result = await response.json();
+  const result = await response.json().catch(()=>null);
+  if(!result)throw Error('No response from the service. Refresh before retrying.');
   if (!response.ok) throw Error(result.error || result.detail || 'Request failed');
   return result;
 }
@@ -58,11 +59,18 @@ async function refresh() {
   const gen = ++generation;
   refreshing = true;
   try {
-    const next = await api($('filter').value==='dead'?'?state=dead':'');
+    const deadOnly=$('filter').value==='dead';
+    const [next,activity]=deadOnly?await Promise.all([api('?state=dead'),api('')]):[await api('')];
     if (gen !== generation) return;
     summary = next;
-    if ($('filter').value!=='dead') recent=next.events;
+    recent=(activity||next).events;
+    if(deadOnly&&!next.events.some(e=>e.id===selected)) selected='';
     selected ||= next.events[0]?.id;
+    if(current?.id!==selected){
+      current=null;
+      $('copy').disabled=$('export').disabled=true;
+      $('trace').textContent='Loading trace…';
+    }
     render();
     const e = selected && await api('/'+selected);
     if (gen !== generation) return;
@@ -75,14 +83,22 @@ async function refresh() {
       e.trace.map(t=>`<div class="step"><time>+${(t.at-e.created).toFixed(3)}s</time>${t.action}</div>`).join('');
     if ($('trace').innerHTML !== trace) $('trace').innerHTML = trace;
   } catch(err) {
-    if (gen===generation) $('status').textContent='Offline · retrying';
+    if (gen===generation){
+      $('status').textContent=paused?'Refresh failed':'Offline · retrying';
+      if(!current)$('trace').textContent='Trace unavailable. Use Refresh to retry.';
+    }
   } finally {
     if (gen===generation) refreshing=false;
   }
 }
+let submitting=false;
 async function submit(repeat) {
+  if(submitting||(repeat&&!last))return;
+  submitting=true;
+  const primary=$('send').querySelector?.('button');
+  if(primary)primary.disabled=true;
   if (!repeat) last = {data:{mode:$('mode').value,amount:Number($('amount').value)},key:crypto.randomUUID()};
-  $('duplicate').disabled=false;
+  $('duplicate').disabled=true;
   try {
     const result=await api('',last.data,last.key);
     selected=result.id;
@@ -90,9 +106,10 @@ async function submit(repeat) {
     $('search').value='';
     $('notice').textContent=result.fresh?'':'Same key recognized. No new event was queued.';
     refresh();
-  } catch(err) { $('notice').textContent=err.message; }
+  } catch(err) { $('notice').textContent=err.message+' Use Resend same key if delivery is uncertain.'; }
+  finally{submitting=false;$('duplicate').disabled=false;if(primary)primary.disabled=false}
 }
-$('send').onsubmit=e=>{e.preventDefault();submit(false);};
+$('send').onsubmit=e=>{e.preventDefault();return submit(false);};
 $('duplicate').onclick=()=>submit(true);
 $('mode').onchange=()=>{$('hint').textContent=hints[$('mode').value];};
 $('mode').onchange();
@@ -111,14 +128,15 @@ $('events').onclick=e=>{
   if(row){selected=row.dataset.id;refresh();}
 };
 $('trace').onclick=async e=>{
-  if(e.target.id!=='replay') return;
+  if(e.target.id!=='replay'||e.target.disabled) return;
+  e.target.disabled=true;
   try {
     await api('/'+e.target.dataset.event+'/replay',{});
     $('notice').textContent='';
     $('filter').value='';
     $('search').value='';
     refresh();
-  } catch(err){$('notice').textContent=err.message;}
+  } catch(err){$('notice').textContent=err.message;e.target.disabled=false;}
 };
 $('search').oninput=()=>{if(summary)render();};
 $('refresh').onclick=refresh;

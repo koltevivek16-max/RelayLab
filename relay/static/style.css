@@ -266,3 +266,40 @@ main{width:100%;padding:0}
 #comparison{break-inside:avoid}
 }
 .actions{flex-wrap:wrap;max-width:100%}.actions button{white-space:nowrap}.actions [hidden]{display:none}@media(max-width:650px){nav:has(#identity){height:auto;min-height:70px;flex-wrap:wrap;padding:10px 0}}
+
+/* Delivery instruments */
+.verdict,.steppers{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.verdict{justify-content:space-between;border-left:3px solid var(--accent);padding:14px 18px;background:linear-gradient(105deg,#2b211a,#181a19);margin:14px 0}
+.verdict strong{display:block;font-size:15px;margin-top:5px}
+.recent{border-top:1px solid var(--line);padding-top:14px}
+.recent summary,.operator-link{font-size:14px;cursor:pointer;color:var(--accent)}
+.recent p{font-size:14px;color:var(--muted)}
+#runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:8px;margin-bottom:10px}
+#runs button{text-align:left;white-space:normal;line-height:1.6;height:auto;min-height:46px}
+@media print{.recent,.steppers{display:none}}
+@media screen{
+body{background:radial-gradient(ellipse at 78% 0%,#30201677,transparent 560px),var(--bg)}
+:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.titlebar{background-image:radial-gradient(#ffffff1c .9px,transparent 1px);background-size:13px 13px}
+.titlebar h1{letter-spacing:-.055em}
+.operator-link:hover{color:white;text-decoration:underline}
+#scenarios button[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent);background:linear-gradient(105deg,#39251c,#211d1a)}
+.stats>div{background:linear-gradient(140deg,#ffffff06,transparent);border-top:2px solid #595044}
+.stats>div:nth-child(2){border-top-color:var(--green)}
+.stats>div:first-child{border-top-color:var(--accent)}
+.stats strong{font-variant-numeric:tabular-nums}
+#runs button:hover{border-color:var(--accent)}
+@media(max-width:940px){
+nav:has(.navlinks){height:auto;flex-wrap:wrap;padding-top:12px;gap:10px}
+nav:has(.navlinks) .brand{margin-right:auto}
+.navlinks{order:4;display:flex;width:100%;height:40px;margin:0;justify-content:space-between;gap:6px;font-size:13px}
+nav:has(#identity:not(:empty)) #status{display:inline-flex}
+}
+@media(max-width:620px){
+.entry-art .dial{width:48%;left:60%}
+.entry-art{font-size:11px;padding:16px}
+nav:has(.navlinks) .brand{flex-basis:100%}
+nav:has(.navlinks) .outline,.operator-link{font-size:13px;padding:9px 8px}
+.verdict{padding:12px}.verdict strong{font-size:14px}
+}
+}

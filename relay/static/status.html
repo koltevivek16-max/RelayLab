@@ -8,6 +8,7 @@
 <body>
 <header><nav><a class="brand" href="/" aria-label="RelayLab home"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 29 15 7h8L11 29zm12 0L27 7h7L22 29z" fill="currentColor"/></svg>RelayLab</a>
 <div class="navlinks"><a href="#explorer" aria-current="page">Explorer</a><a href="#comparison">Compare</a><a href="#history">Trace</a><a href="#health">Health</a></div>
+<a class="operator-link" href="/console">Operator console</a>
 <a class="outline" href="/workspaces">Workspaces <span>↗</span></a>
 </nav></header>
 <main id="explorer">
@@ -47,10 +48,15 @@
 <div class="stats" id="stats">
 <div>Attempts<strong id="attempts">—</strong></div><div>Orders saved<strong id="saved">—</strong></div><div>Duplicates blocked<strong id="blocked">—</strong></div><div>Elapsed time<strong id="duration">—</strong></div>
 </div>
+<div class="verdict"><div><div class="eyebrow">FINAL OUTCOME</div><strong id="sample-result" role="status">Loading…</strong></div>
+<div class="steppers"><button class="outline" id="previous" disabled>← Previous</button><button class="outline" id="next" disabled>Next →</button></div></div>
 <section id="comparison">
 <div class="trace-title"><div><div class="eyebrow">02 / TIMING</div><h2>Compare deliveries</h2></div>
 <div class="compare-actions"><button class="outline" id="pin" disabled>Pin baseline</button><button class="outline" id="print" disabled>Print report</button></div></div>
-<div id="plot"></div><p id="analysis">Pin one trace, then select another scenario to see the difference.</p></section>
+<div id="plot"></div><p id="analysis">Pin one trace, then select another scenario to see the difference.</p>
+<details class="recent"><summary>Recent runs · this tab only</summary>
+<p>Choose a run as the baseline for comparison. Only the last six summaries are kept until reload.</p>
+<div id="runs"></div><button class="plain" id="clear-runs">Clear history</button></details></section>
 <div class="details">
 <section class="panel" id="history"><h2>Event trace <button class="outline" id="download" disabled>Export JSON ↓</button></h2>
 <div class="subline">Recorded timestamps · Select a step to inspect it</div>

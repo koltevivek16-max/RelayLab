@@ -6,14 +6,29 @@ const el = (tag,text='',cls='') => {
   n.className=cls;
   return n;
 };
-let key='', snapshot;
+let key='', snapshot, connecting=false, paused=false, loading=0;
 async function api(path,body,extra={}) {
   const headers={'Content-Type':'application/json',...extra};
   if(key && path.startsWith('/v1/')) headers.Authorization='Bearer '+key;
-  const response=await fetch(path,{headers,method:body?'POST':'GET',body:JSON.stringify(body)});
-  const data=await response.json();
+  let response;
+  try{
+    response=await fetch(path,{headers,method:body?'POST':'GET',body:JSON.stringify(body),signal:AbortSignal.timeout(22000)});
+  }catch{
+    throw Error(body?'No confirmation. Check the result before retrying.':'Connection unavailable. Please refresh.');
+  }
+  const data=await response.json().catch(()=>null);
+  if(!data)throw Error('Unexpected server response. Check the connection before retrying.');
   if(!response.ok) {
-    if(response.status===401 && key) location.reload();
+    if(response.status===401 && key && !connecting && path.startsWith('/v1/')){
+      key='';snapshot=null;requestVersion++;
+      $('desk').hidden=$('exit').hidden=$('disclose').hidden=true;
+      $('value').textContent='';
+      $('entry').hidden=false;
+      $('title').textContent='Workspaces';
+      $('intro').textContent='Reconnect using an active key.';
+      $('jobs').replaceChildren();$('members').replaceChildren();
+      $('push').reset();$('grant').reset();$('query').value='';$('state').value='all';
+    }
     throw Error(data.detail||data.error||'Request failed');
   }
   return data;
@@ -21,12 +36,14 @@ async function api(path,body,extra={}) {
 function notice(text){$('message').textContent=text}
 const guard = action => async event=>{
   event?.preventDefault();
-  const button=event?.currentTarget;
-  if(button?.disabled) return;
+  const trigger=event?.currentTarget;
+  const button=trigger?.tagName==='FORM'?trigger.querySelector('button:not([type=button])'):trigger;
+  if(button?.disabled||trigger?.dataset.busy) return;
+  if(trigger)trigger.dataset.busy='1';
   if(button) button.disabled=true;
   try {notice('');await action()}
   catch(e){notice(e.message||'Connection lost')}
-  finally {if(button) button.disabled=false}
+  finally {if(button)button.disabled=false;if(trigger)delete trigger.dataset.busy}
 };
 function control(name,fn){
   const btn=el('button',name);
@@ -43,6 +60,10 @@ function reveal(name,value){
   $('disclose').hidden=false;
   $('disclose').scrollIntoView({block:'center'});
 }
+$('copy-secret').onclick=guard(async()=>{
+  try{await navigator.clipboard.writeText($('value').textContent);notice('Copied. Save privately, then clear your clipboard.')}
+  catch{notice('Clipboard unavailable. Select and copy the value manually.')}
+});
 $('hide').onclick=()=>{$('value').textContent='';$('disclose').hidden=true};
 $('exit').onclick=()=>location.reload();
 window.addEventListener('pagehide',()=>{key='';$('value').textContent='';$('desk').hidden=true});
@@ -79,6 +100,7 @@ setInterval(()=>{if(!$('admin').hidden&&!document.hidden)operations()},60000);
 async function admin(){
   if(!(await fetch('/auth/me')).ok && !['localhost','127.0.0.1'].includes(location.hostname)) return;
   const teams=await api('/manage/teams');
+  if(key)return;
   $('admin').hidden=false;
   fetch('/auth/options').then(r=>r.ok?r.json():null).then(options=>{
     if(!options)return;
@@ -116,9 +138,12 @@ form('create',async(data,f)=>{
   f.reset();reveal('Owner invitation · redeem within 24 hours',result.token);await admin();
 });
 async function connect(token){
+  if(connecting)return;
+  connecting=true;
   key=token;
-  try{await refresh()}catch(e){key='';throw e}
+  try{await refresh()}catch(e){key='';throw e}finally{connecting=false}
   $('entry').hidden=$('admin').hidden=true;
+  meter();
   $('exit').hidden=$('desk').hidden=false;
   $('push').elements.idem.value=crypto.randomUUID();
 }
@@ -134,7 +159,7 @@ form('grant',async(data,f)=>{
 });
 $('secret').onclick=guard(async()=>reveal('HMAC signing key · receiver only',(await api('/v1/signing-key')).key));
 form('push',async(data,f)=>{
-  const body=JSON.parse(data.body);
+  const body=parsePayload(data.body);
   if(!body||Array.isArray(body)||typeof body!=='object') throw Error('Enter a JSON object');
   const result=await api('/v1/events',body,{'Idempotency-Key':data.idem});
   notice((result.fresh?'Queued · ':'Already queued · ')+result.id);
@@ -149,9 +174,19 @@ let requestVersion=0;
 $('state').onchange=guard(refresh);
 async function refresh(){
   const version=++requestVersion;
-  const d=await api('/v1/dashboard?state='+$('state').value);
+  let d;
+  loading++;
+  try{d=await api('/v1/dashboard?state='+$('state').value)}
+  catch(e){
+    if(version!==requestVersion){if(!key)throw e;return}
+    $('updated').textContent='Update failed · showing the last available results';
+    if(snapshot)$('state').value=snapshot.filter;
+    throw e;
+  } finally{loading--}
+  d.filter=$('state').value;
   if(version!==requestVersion)return;
   snapshot=d;
+  $('updated').textContent='Updated '+new Date().toLocaleTimeString();
   $('title').textContent=d.name;
   $('intro').textContent=d.user+' / '+d.role+' → '+d.destination+' · '+(d.paused?'PAUSED':'Active')+' · Failure alerts '+(d.alerts?'enabled':'off');
   $('team').hidden=d.role!=='owner';
@@ -163,21 +198,41 @@ async function refresh(){
   }
   if(d.used>=d.quota)$('stats').append(el('strong','Monthly limit reached','dead'));
   else if(d.used>=d.quota*.8)$('stats').append(el('strong','20% or less of monthly quota left'));
+  renderJobs();
+  renderMembers(d);
+}
+function renderJobs(){
+  if(!snapshot)return;
+  const d=snapshot;
+  const term=$('query').value.trim().toLowerCase().replace(/^#/,'');
+  const jobs=d.jobs.filter(j=>[j.id,j.state,j.kind,...JSON.parse(j.trace).map(a=>String(a.status))].some(v=>String(v).toLowerCase().includes(term)));
+  $('match-count').textContent=jobs.length+' of '+d.jobs.length+' shown';
+  $('strip').replaceChildren();
   const opened=new Set([...$('jobs').querySelectorAll('details[open]')].map(n=>n.id));
   $('jobs').replaceChildren();
-  if(!d.jobs.length) $('jobs').append(el('p','No deliveries match this view.'));
-  for(const j of d.jobs){
+  if(!jobs.length) $('jobs').append(el('p','No deliveries match this view.'));
+  for(const j of jobs){
+    const marker=el('button','',j.state);
+    marker.title=j.state+' · '+j.id.slice(0,10)+' · '+new Date(j.created*1000).toLocaleString();
+    marker.setAttribute('aria-label',marker.title);
+    marker.onclick=()=>{row.open=true;line.focus();row.scrollIntoView({block:'center'})};
+    $('strip').append(marker);
     const row=el('details'), line=el('summary','','row');
     row.id='job-'+j.id;row.open=opened.has(row.id);
     line.append(el('b',j.kind+' / '+j.id.slice(0,10)),el('strong',j.state,j.state),
       el('small',new Date(j.created*1000).toLocaleString()+' · '+j.tries+' attempts'+(j.received?' · inbox verified':'')));
     if(j.state==='retry') line.append(el('small',d.paused?'Paused':'Next attempt from '+new Date(j.due*1000).toLocaleString()));
-    row.append(line,el('code',j.id));
+    row.append(line,el('code',j.id),control('Copy ID',async()=>{
+      try{await navigator.clipboard.writeText(j.id);notice('Delivery ID copied.')}
+      catch{notice('Select the delivery ID to copy it manually.')}
+    }));
     for(const a of JSON.parse(j.trace)) row.append(el('p',new Date(a.at*1000).toLocaleString()+' · '+(a.status?'HTTP '+a.status:'Transport failure')+' · '+a.ms+' ms'));
     if(j.kind==='event'&&j.state==='dead'&&j.tries<12&&d.role!=='viewer'&&!d.paused)
       row.append(control('Replay',async()=>{await api('/v1/events/'+j.id+'/replay',{});await refresh()}));
     $('jobs').append(row);
   }
+  }
+function renderMembers(d){
   $('members').replaceChildren();
   for(const m of d.members||[]){
     const row=el('div','','row');
@@ -188,7 +243,26 @@ async function refresh(){
     $('members').append(row);
   }
 }
-setInterval(()=>{if(key&&!document.hidden)refresh().catch(e=>notice(e.message))},10000);
+$('query').oninput=renderJobs;
+$('sync').onclick=guard(refresh);
+$('pause-feed').onclick=()=>{
+  paused=!paused;
+  $('pause-feed').setAttribute('aria-pressed',String(paused));
+  $('pause-feed').textContent=paused?'Resume updates':'Pause updates';
+  if(!paused)$('sync').click();
+};
+function parsePayload(text){
+  try{return JSON.parse(text)}catch{throw Error('Invalid JSON. Check commas, quotes and brackets.')}
+}
+const payload=$('push').elements.body;
+function meter(){
+  const n=new TextEncoder().encode(payload.value).length;
+  $('bytes').textContent=n.toLocaleString('en-IN')+' / 4,096 bytes';
+  $('bytes').className=n>4096?'dead':'';
+}
+payload.oninput=meter;meter();
+$('format').onclick=guard(()=>{payload.value=JSON.stringify(parsePayload(payload.value),null,2);meter()});
+setInterval(()=>{if(key&&!paused&&!loading&&!connecting&&!document.hidden&&!$('jobs').contains(document.activeElement))refresh().catch(e=>notice(e.message))},10000);
 async function showArchives(){
   const d=await api('/manage/backups');
   const panel=$('archives');
@@ -215,6 +289,8 @@ async function downloadArchive(path,stamp){
 }
 guard(admin)();
 api('/release-check').then(d=>{
-  if(d.state!=='unavailable') $('proof').textContent='Release '+d.commit+' / signed HTTPS round trip · '+
+  $('proof').className=d.received?'delivered':'';
+  if(d.state==='unavailable')$('proof').textContent='Release check unavailable';
+  else $('proof').textContent='Release '+d.commit+' / signed HTTPS round trip · '+
     (d.received?'inbox verified '+new Date(d.received*1000).toLocaleString():d.state);
-}).catch(()=>{});
+}).catch(()=>{$('proof').textContent='Release check unavailable'});

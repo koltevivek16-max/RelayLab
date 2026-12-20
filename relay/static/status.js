@@ -110,6 +110,8 @@ function toggle(on){
 }
 function present(){
   if(!sample)return;
+  $('previous').disabled=step===0;
+  $('next').disabled=step===sample.trace.length-1;
   const t=sample.trace;
   const entry=t[step];
   const current=t.slice(0,step+1).map(e=>e.action);
@@ -170,6 +172,8 @@ async function load(next,live=false){
   $('case-index').textContent=String([...document.querySelectorAll('[data-mode]')].findIndex(b=>b.dataset.mode===next)+1).padStart(2,'0');
   $('run-info').textContent=live?'Sending a synthetic order through the delivery engine…':'Choose a fault and run a fresh delivery. No payment or real order is involved.';
   for(const b of document.querySelectorAll('[data-mode]'))b.disabled=live;
+  $('sample-result').textContent='Waiting for delivery…';
+  $('previous').disabled=$('next').disabled=true;
   $('plot').replaceChildren();
   $('pin').disabled=$('print').disabled=true;
   $('analysis').textContent='Waiting for timing data…';
@@ -196,6 +200,7 @@ async function load(next,live=false){
       const data=await response.json();
       if(ticket!==generation)return;
       if(['dead','delivered'].includes(data.state)&&data.trace?.length){sample=data;break;}
+      if(live)throw Error('Result incomplete. No additional order was sent.');
       $('now').textContent='Capturing this scenario on the server…';
       await new Promise(resolve=>setTimeout(resolve,1000));
       if(ticket!==generation)return;
@@ -211,15 +216,20 @@ async function load(next,live=false){
     for(const id of ['play','seek','download','reset'])$(id).disabled=false;
     if(live)$('run-info').textContent='Test complete. The isolated database was discarded. Inspect or export the trace below.';
     $('pin').disabled=$('print').disabled=false;
+    const run=snapshot();
+    $('sample-result').textContent=run.outcome+' · Attempts '+run.attempts+' · Orders saved '+sample.records;
+    recordRun(run);
     compare();
     $('seek').max=sample.trace.length-1;
     jump(reduced.matches?sample.trace.length-1:0);
     if(!reduced.matches)toggle(true);
   } catch(error) {
     if(ticket!==generation)return;
+    sample=null;
+    $('sample-result').textContent='No confirmed result';
     $('result').textContent='Unavailable';
     $('now').textContent='Select a scenario or try again.';
-    $('run-info').textContent=live?error.message:'Could not load the recording. Try again.';
+    $('run-info').textContent=live?(error.name==='Error'?error.message:'Test interrupted. Check your connection and try again.'):'Could not load the recording. Try again.';
     $('analysis').textContent='No timing data available.';
   } finally {
     if(ticket===generation){
@@ -269,6 +279,24 @@ setInterval(()=>{if(!document.hidden)check();},60000);
 new ResizeObserver(resize).observe(canvas);
 requestAnimationFrame(frame);
 $('trial').onsubmit=e=>{e.preventDefault();load(mode,true);};
+$('previous').onclick=()=>jump(step-1);
+$('next').onclick=()=>jump(step+1);
+$('clear-runs').onclick=()=>{$('runs').replaceChildren();$('clear-runs').disabled=true};
+function recordRun(run){
+  const button=document.createElement('button');
+  button.className='outline';
+  run.name+=' · '+(fresh?'Live':'Recorded')+' · ₹'+amount.toLocaleString('en-IN');
+  button.textContent=run.name+' / '+run.elapsed+' ms · '+run.outcome;
+  button.onclick=()=>{
+    if(!sample)return;
+    baseline=run;
+    compare();
+    $('comparison').scrollIntoView({block:'start'});
+  };
+  $('runs').prepend(button);
+  if($('runs').childElementCount>6)$('runs').lastElementChild.remove();
+  $('clear-runs').disabled=false;
+}
 function snapshot(){
   return {name:$('case-name').textContent,elapsed:sample.trace.at(-1).ms,attempts:sample.attempts,
     outcome:sample.state==='dead'?'Dead letter':'Delivered',times:sample.trace.filter(e=>e.action.startsWith('Attempt ')).map(e=>e.ms)};

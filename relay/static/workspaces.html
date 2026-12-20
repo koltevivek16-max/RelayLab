@@ -1,38 +1,52 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RelayLab · Workspaces</title><link rel="stylesheet" href="/workspaces.css"><script defer src="/workspaces.js"></script></head>
-<body><header><nav><a href="/" class="brand"><i></i> RelayLab</a><a href="/">Test bench</a><a href="/console">Operator ↗</a><button id="exit" hidden>Lock</button></nav></header>
+<body class="station"><header><nav><a href="/" class="brand"><i></i> RelayLab</a><a href="/">Test bench</a><a href="/console">Operator ↗</a><button id="exit" hidden>Lock</button></nav></header>
 <main>
-<p class="kicker">02 / DELIVERY NETWORK &nbsp; • &nbsp; PRIVATE PILOT</p>
+<div class="mast"><div class="mast-copy"><p class="kicker">02 &nbsp; / &nbsp; PRIVATE NETWORK</p>
 <h1 id="title">Workspaces<span>.</span></h1>
 <p id="intro">Send signed JSON to an approved HTTPS endpoint. Use non-sensitive data during the free pilot.</p>
-<p id="proof"></p><div id="message" role="status"></div>
-<section hidden id="disclose"><b id="purpose"></b><p>Save this privately before closing. Never commit it to source control.</p><code id="value"></code><button id="hide">Dismiss</button></section>
+<p id="proof">Checking release…</p></div>
+<div class="radar" aria-hidden="true"><svg viewBox="0 0 430 196">
+<defs><pattern id="mesh" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".85" fill="#68726e"/></pattern></defs>
+<rect width="430" height="196" fill="url(#mesh)"/>
+<g stroke="currentColor" fill="none" stroke-width="1.5">
+<path d="M0 32H105L171 98H259L325 32H430M0 164H105L171 98H259L325 164H430M0 98H430" opacity=".45"/>
+<path stroke-dasharray="3 6" d="M0 54H105L149 98 105 142H0M430 54H325L281 98 325 142H430"/>
+<path class="pulse" stroke-width="3" stroke-dasharray="15 230" d="M0 32H105L171 98H259L325 164H430M0 164H105L171 98H259L325 32H430M0 98H430"/>
+<circle cx="215" cy="98" r="85" stroke-dasharray="1 5" stroke-width="6"/>
+<circle cx="215" cy="98" r="70" opacity=".4"/><circle cx="215" cy="98" r="58" class="orbit" stroke-width="2" stroke-dasharray="68 24"/>
+<circle cx="215" cy="98" r="45" fill="#ff8746" stroke="none"/>
+</g><path d="M186 118 208 78H222L200 118zm22 0 22-40h14l-22 40z" fill="#151614"/>
+<g fill="#ffc39b"><circle cx="105" cy="32" r="3"/><circle cx="105" cy="164" r="3"/><circle cx="325" cy="32" r="3"/><circle cx="325" cy="164" r="3"/></g>
+</svg></div></div><div id="message" role="status"></div>
+<section hidden id="disclose"><b id="purpose"></b><p>Save this privately before closing. Never commit it to source control.</p><code id="value"></code><button id="copy-secret">Copy privately</button> <button id="hide">Dismiss</button></section>
 <div id="entry" class="grid">
-<section><h2>Open workspace</h2><p>Use your personal key. It stays in memory until you lock or reload this tab.</p>
+<section><div class="kicker">01 / EXISTING MEMBER</div><h2>Open workspace</h2><p>Use your personal key. It stays in memory until you lock or reload this tab.</p>
 <form id="signin" method="post"><label>Personal key<input required type="password" autocomplete="off" name="key" placeholder="rl_…"></label><button>Connect →</button></form>
 </section>
-<section><h2>Accept invitation</h2><p>Register with a single-use code from the operator or workspace owner.</p>
+<section><div class="kicker">02 / NEW MEMBER</div><h2>Accept invitation</h2><p>Register with a single-use code from the operator or workspace owner.</p>
 <form id="join" method="post"><label>Display name<input name="name" required maxlength="60"></label><label>Invitation code<input required autocomplete="off" type="password" name="code"></label><button>Register →</button></form></section></div>
 <section id="admin" hidden>
 <h2>Service health <a href="/billing">Billing sandbox ↗</a></h2>
 <p id="factor-state"></p><button hidden id="revoke-sessions">Sign out all operator sessions</button>
 <div id="operations" aria-live="polite">Checking queue and recovery…</div>
 <button id="check-health">Check now</button>
-<h2>Operator / routes</h2><p>Approve only destinations you control or have permission to use. Routes are fixed after creation. Leave the destination blank on Render for a signed round trip to the built-in inbox.</p>
+<hr><h2>Operator / routes</h2><p>Approve only destinations you control or have permission to use. Routes are fixed after creation. Leave the destination blank on Render for a signed round trip to the built-in inbox.</p>
 <form id="create" method="post" class="grid"><label>Company<input name="name" maxlength="60" required></label><label>Monthly events<input name="quota" type="number" min="1" max="10000" required value="500"></label>
 <label>Destination URL<input type="url" name="target" placeholder="https://shop.example/hooks"></label><label>Optional failure webhook<input type="url" name="alert" placeholder="https://alerts.example/notify"></label><button>Create &amp; invite owner</button></form>
 <div id="teams"></div>
 <button id="usage-report">Export monthly usage ↓</button>
 <p>CSV includes workspace IDs, UTC months and accepted event counts. Retries do not count again. No payments are collected.</p>
-<h2>Workspace backup</h2><p>Encrypted copy of all workspaces, delivery records, access records and usage. Store it privately. Recovery requires the original server encryption key, separate from your sign-in password.</p>
+<hr><h2>Workspace backup</h2><p>Encrypted copy of all workspaces, delivery records, access records and usage. Store it privately. Recovery requires the original server encryption key, separate from your sign-in password.</p>
 <div id="archives"></div><button id="backup">Download encrypted backup ↓</button> <a href="https://github.com/koltevivek16-max/RelayLab/blob/main/docs/pilot.md#workspace-backups">Recovery instructions</a></section>
 <div id="desk" hidden>
 <div id="stats"></div>
-<section><h2>Recent deliveries <button id="download">Export JSON</button></h2><p>Latest 100 matching deliveries · Select a delivery for attempt timing · Updates every 10 seconds</p><label>Delivery status<select id="state"><option value="all">All statuses</option><option value="dead">Failed · review and replay</option><option value="retry">Awaiting retry</option><option value="delivered">Delivered</option></select></label><div id="jobs"></div></section>
+<section><div class="kicker">01 / DELIVERY MONITOR</div><h2>Recent deliveries <button id="download">Export JSON</button></h2><p>Latest 100 matching deliveries · Select a delivery for attempt timing · Updates every 10 seconds</p><div class="row monitor"><span id="updated"></span><button id="sync">Refresh</button><button id="pause-feed" aria-pressed="false">Pause updates</button></div>
+<div class="grid"><label>Search current results<input type="search" id="query" placeholder="Delivery ID, state or HTTP code"></label><label>Delivery status<select id="state"><option value="all">All statuses</option><option value="dead">Failed · review and replay</option><option value="retry">Awaiting retry</option><option value="delivered">Delivered</option></select></label></div><div class="readout"><small id="match-count"></small><small>NEWEST FIRST / SELECT A SIGNAL</small></div><div id="strip" aria-label="Delivery status timeline"></div><div id="jobs"></div></section>
 <div class="grid">
 <section id="compose"><h2>Send an event</h2>
-<form id="push" method="post"><label>JSON body<textarea name="body" rows="7" required spellcheck="false">{"type":"deployment.completed","service":"RelayLab"}</textarea></label><label>Idempotency key<input name="idem" required pattern="[a-zA-Z0-9_\-]{1,80}"></label><button>Queue delivery ↗</button></form></section>
+<div class="row monitor"><small id="bytes"></small><button type="button" id="format">Format JSON</button></div><form id="push" method="post"><label>JSON body<textarea name="body" rows="7" required spellcheck="false">{"type":"deployment.completed","service":"RelayLab"}</textarea></label><label>Idempotency key<input name="idem" required pattern="[a-zA-Z0-9_\-]{1,80}"></label><button>Queue delivery ↗</button></form></section>
 <section id="team"><h2>Access control</h2><form id="grant" method="post"><label>Name<input required name="label" maxlength="60"></label><label>Permission<select name="role"><option value="publish">API key · publish only</option><option value="viewer">Invitation · viewer</option><option value="editor">Invitation · editor</option></select></label><button>Issue access</button></form><div id="members"></div><button id="secret">Reveal signing key</button></section>
 </div></div>
 <section><h2>Connect a service</h2><p>Owners can issue a publish-only key. Your server can then submit an event with a unique reference. Reuse the reference when retrying the same event.</p>

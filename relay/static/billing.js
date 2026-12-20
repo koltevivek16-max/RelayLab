@@ -4,9 +4,10 @@ const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;r
 const money=v=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(v/100);
 let busy=false;
 async function request(path='/manage/billing',body){
-  const res=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+  const res=await fetch(path,{signal:AbortSignal.timeout(25000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   if(res.status===401){location.replace('/console');throw Error('Session expired')}
-  const data=await res.json();
+  const data=await res.json().catch(()=>({}));
+  if(!Object.keys(data).length)throw Error('Unexpected service response.');
   if(!res.ok)throw Error(data.detail||data.error||'Service unavailable');
   return data;
 }
@@ -31,6 +32,16 @@ async function refresh(){
   for(const [name,value] of [['Status',s.status||'Ready'],['Simulated revenue',money(paid)],['Outstanding',money(invoices.reduce((sum,i)=>sum+(i.paid?0:i.amount),0))],['Invoices',invoices.length]]){
     const tile=node('div',name);tile.append(node('b',value));stats.append(tile);
   }
+  get('paid-ratio').textContent=invoices.filter(i=>i.paid).length+' of '+invoices.length+' paid';
+  const ledger=get('ledger');ledger.replaceChildren();
+  if(!invoices.length)ledger.append(node('p','Your payment timeline appears here after you start a test.'));
+  for(const i of invoices){
+    const mark=node('button',String(i.number));mark.className=i.paid?'delivered':'dead';
+    mark.title='Invoice '+i.number+' · '+(i.paid?'Paid':'Due');
+    mark.setAttribute('aria-label',mark.title);
+    mark.onclick=()=>get('invoice-'+i.number).focus();
+    ledger.append(mark);
+  }
   const select=get('period');for(const o of select.options)o.textContent=o.value+' · '+money(prices[o.value]);
   select.disabled=['active','past_due'].includes(s.status);if(s.period)select.value=s.period;
   const controls=get('actions');controls.replaceChildren();
@@ -41,7 +52,7 @@ async function refresh(){
   const list=get('invoices');list.replaceChildren();
   if(!invoices.length)list.append(node('p','Start a test to issue your first sample invoice.'));
   for(const i of [...invoices].reverse()){
-    const p=node('div','TEST-'+i.number+' · '+money(i.amount)+' · '+(i.paid?'Paid':'Due'));p.className='row';
+    const p=node('div','TEST-'+i.number+' · '+money(i.amount)+' · '+(i.paid?'Paid':'Due'));p.className='row';p.id='invoice-'+i.number;p.tabIndex=-1;
     const download=node('button','Download');
     download.onclick=()=>{
       const a=node('a','');a.download='test-'+i.number+'.txt';
