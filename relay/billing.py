@@ -28,9 +28,10 @@ class Action(BaseModel):
 
 class GatewayAction(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    action: Literal['create','refresh','cancel']
+    action: Literal['create','refresh','cancel','reconcile','dismiss']
     period: Literal['monthly','yearly']
     revision: str = Field(pattern='^[a-f0-9]{24}$|^new$')
+    subscription_id: str | None = Field(default=None, pattern='^sub_[a-zA-Z0-9]{1,80}$')
 
 
 def advance(state, request):
@@ -94,17 +95,36 @@ def verify_plan(period,plan):
         raise HTTPException(409,'Test plan ID, currency, amount or interval does not match.')
 
 
-def gateway(current,request):
+def gateway(current,request,remember=None):
     period=request.period
     plan=plans().get(period)
     if not plan:
         raise HTTPException(503,'Configure a Razorpay test plan first.')
+    if request.action=='dismiss':
+        if current.get('status')!='uncertain':
+            raise HTTPException(409,'There is no uncertain creation to dismiss.')
+        # Operator explicitly checked the provider dashboard. No provider record is changed.
+        return {}
+    reference=current.get('reference')
     if request.action=='create':
-        if current and current.get('status') not in ('cancelled','completed','expired'):
+        if current.get('status') not in (None,'cancelled','completed','expired'):
+            if current.get('status')=='uncertain':
+                raise HTTPException(409,'Resolve the previous test creation before starting another.')
             raise HTTPException(409,'A test subscription already exists.')
         verify_plan(period,plan)
+        reference=secrets.token_hex(12)
+        if remember is not None:
+            remember(dict(status='uncertain',reference=reference))
         result=provider('POST','subscriptions',dict(plan_id=plan,customer_notify=False,
-                        total_count=12 if period=='monthly' else 2,quantity=1))
+                        total_count=12 if period=='monthly' else 2,quantity=1,
+                        notes={'relaylab_reference':reference}))
+    elif request.action=='reconcile':
+        if current.get('status')!='uncertain' or not reference or not request.subscription_id:
+            raise HTTPException(409,'An uncertain creation and test subscription ID are required.')
+        verify_plan(period,plan)
+        result=provider('GET','subscriptions/'+request.subscription_id)
+        if result.get('id')!=request.subscription_id:
+            raise HTTPException(502,'Mismatched test subscription.')
     else:
         sid=current.get('id','')
         if not re.fullmatch('sub_[a-zA-Z0-9]+',sid):
@@ -120,7 +140,14 @@ def gateway(current,request):
             or result.get('status') not in ('created','authenticated','active','pending','halted',
                                              'paused','cancelled','completed','expired')):
         raise HTTPException(502,'Unexpected test response.')
-    return dict(id=result['id'],status=result['status'],paid_count=result.get('paid_count',0))
+    if request.action in ('create','reconcile'):
+        notes=result.get('notes')
+        if (not isinstance(notes,dict) or notes.get('relaylab_reference')!=reference
+                or result.get('quantity')!=1
+                or result.get('total_count')!=(12 if period=='monthly' else 2)):
+            raise HTTPException(409,'Test subscription does not match the recorded creation. Check your test dashboard.')
+    return dict(id=result['id'],status=result['status'],paid_count=count,
+                **({'reference':reference} if reference else {}))
 
 
 def install(app,cache,operator,write_access):
@@ -137,9 +164,21 @@ def install(app,cache,operator,write_access):
                 state=read(name)
                 if request.revision!=state.get('revision','new'):
                     raise HTTPException(409,'The report changed. Refresh before continuing.')
-                result=fn(state,request)
-                result['revision']=secrets.token_hex(12)
-                cache.set(key,json.dumps(result),ex=TTL)
+                def save(result):
+                    result['revision']=secrets.token_hex(12)
+                    if name.startswith('gateway:'):
+                        # Provider records outlive 24-hour local simulations.
+                        if not cache.set(key,json.dumps(result)):
+                            raise HTTPException(503,'Could not confirm test subscription storage.')
+                    else:
+                        cache.set(key,json.dumps(result),ex=TTL)
+                if name.startswith('gateway:'):
+                    # A durable-in-cache marker precedes the remote write. A lost
+                    # reply leaves the marker so retry cannot silently create another.
+                    result=fn(state,request,save)
+                else:
+                    result=fn(state,request)
+                save(result)
                 return result
         except HTTPException:
             raise

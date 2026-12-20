@@ -16,11 +16,15 @@ function action(panel,text,body,remote=false){
   button.onclick=async()=>{
     if(busy)return;
     if(['reset','cancel'].includes(body.action)&&!confirm(text+' in test mode?'))return;
+    if(body.action==='dismiss'&&!confirm('Only continue if you checked the Razorpay test dashboard and confirmed that no subscription was created for this reference.'))return;
     busy=true;button.disabled=true;get('message').textContent='Working…';
     try{
       await request('/manage/billing'+(remote?'/razorpay':''),{...body,period:body.period||get('period').value});
       await refresh();get('message').textContent='';
-    }catch(e){get('message').textContent=e.message+' Refresh to check the latest status.'}
+    }catch(e){
+      if(remote){try{await refresh()}catch{}}
+      get('message').textContent=e.message+' Refresh to check the latest status.';
+    }
     finally{busy=false;button.disabled=false}
   };
   panel.append(button);
@@ -92,6 +96,27 @@ async function refresh(){
   for(const [period,state] of Object.entries(gateway)){
     const row=node('div',period+' · '+(state.status||'Available')+' · '+(state.id||''));row.className='row';
     inspect(row,period,'verify');
+    if(state.status==='uncertain'){
+      const explanation=node('p','Creation unconfirmed. Check Razorpay test mode for reference '+state.reference+'. Recover a matching subscription or confirm that none was created before starting again.');
+      const label=node('label','Test subscription ID');
+      const input=node('input','');input.placeholder='sub_…';input.autocomplete='off';input.maxLength=84;
+      label.append(input);row.append(explanation,label);
+      const reconcile=node('button','Recover test subscription');
+      reconcile.onclick=async()=>{
+        if(busy)return;
+        const sid=input.value.trim();
+        if(!/^sub_[a-zA-Z0-9]{1,80}$/.test(sid)){get('message').textContent='Enter a subscription ID from the Razorpay test dashboard.';return}
+        busy=true;reconcile.disabled=true;
+        try{
+          await request('/manage/billing/razorpay',{action:'reconcile',period,revision:state.revision,subscription_id:sid});
+          await refresh();get('message').textContent='Test subscription recovered.';
+        }catch(e){get('message').textContent=e.message}
+        finally{busy=false;reconcile.disabled=false}
+      };
+      row.append(reconcile);
+      action(row,'No test subscription was created',{period,action:'dismiss',revision:state.revision},true);
+      panel.append(row);continue;
+    }
     if(state.status==='created')inspect(row,period,'checkout');
     if(state.id)row.append(node('small','Test payments recorded · '+state.paid_count));
     for(const name of (!state.id||['expired','completed','cancelled'].includes(state.status)?['create']:['refresh','cancel'])){

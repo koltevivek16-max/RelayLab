@@ -23,6 +23,7 @@ class Cache:
 
     def set(self,key,value,**kwargs):
         self.data[key]=value
+        return True
 
     count = 0
     online = True
@@ -92,7 +93,13 @@ class ApiTests(unittest.TestCase):
                  short_url='https://rzp.io/i/example',email='private')
         with patch.dict('os.environ',RAZORPAY_TEST_KEY_ID='rzp_test_fake',
                         RAZORPAY_TEST_KEY_SECRET='stub',RAZORPAY_TEST_MONTHLY_PLAN='plan_123'), patch('relay.billing.provider') as api:
-            api.side_effect=[plan,plan,sub,plan,sub]
+            scripted=iter([plan,plan,sub,plan,sub])
+            def scripted_provider(method,path,body=None):
+                result=next(scripted)
+                if method=='POST':
+                    return {**result,'notes':body['notes'],'total_count':body['total_count']}
+                return result
+            api.side_effect=scripted_provider
             self.assertTrue(self.client.post(path+'verify',json={}).json()['verified'])
             payload=dict(action='create',period='monthly',revision='new')
             self.assertEqual(self.client.post('/manage/billing/razorpay',json=payload).status_code,200)
@@ -108,6 +115,53 @@ class ApiTests(unittest.TestCase):
             api.side_effect=[{**plan,'interval':2}]
             self.assertEqual(self.client.post(path+'verify',json={}).status_code,409)
             self.assertEqual(self.client.get('/manage/teams').json(),[])
+
+    def test_uncertain_gateway_creation_is_recoverable_without_resending(self):
+        from unittest.mock import patch
+        from fastapi import HTTPException
+        with patch.dict('os.environ',RAZORPAY_TEST_KEY_ID='rzp_test_fake',
+                        RAZORPAY_TEST_KEY_SECRET='stub',RAZORPAY_TEST_MONTHLY_PLAN='plan_123'), patch('relay.billing.provider') as api:
+            path='/manage/billing/razorpay'
+            plan=dict(id='plan_123',period='monthly',interval=1,item=dict(currency='INR',amount=49900))
+            api.side_effect=[plan,HTTPException(502,'Lost provider reply')]
+            create=dict(action='create',period='monthly',revision='new')
+            self.assertEqual(self.client.post(path,json=create).status_code,502)
+            pending=self.client.get('/manage/billing').json()['gateway']['monthly']
+            self.assertEqual(pending['status'],'uncertain')
+            note=api.call_args.args[2]['notes']['relaylab_reference']
+            self.assertEqual(note,pending['reference'])
+            self.cache.count=0
+            self.assertEqual(self.client.post(path,json={**create,'revision':pending['revision']}).status_code,409)
+            self.assertEqual(api.call_count,2)
+            recover=dict(action='reconcile',period='monthly',revision=pending['revision'],subscription_id='sub_456')
+            sub=dict(id='sub_456',plan_id='plan_123',quantity=1,total_count=12,status='created',
+                     paid_count=0,notes={'relaylab_reference':note},email='private')
+            api.side_effect=[plan,{**sub,'notes':{'relaylab_reference':'other'}}]
+            self.assertEqual(self.client.post(path,json=recover).status_code,409)
+            self.cache.count=0
+            api.side_effect=[plan,sub]
+            recovered=self.client.post(path,json=recover)
+            self.assertEqual(recovered.status_code,200)
+            self.assertEqual(recovered.json()['id'],'sub_456')
+            self.assertNotIn('email',recovered.json())
+            self.assertEqual(self.client.get('/manage/teams').json(),[])
+
+    def test_dismiss_uncertain_test_creation_never_contacts_provider(self):
+        from unittest.mock import patch
+        from fastapi import HTTPException
+        with patch.dict('os.environ',RAZORPAY_TEST_KEY_ID='rzp_test_fake',
+                        RAZORPAY_TEST_KEY_SECRET='stub',RAZORPAY_TEST_MONTHLY_PLAN='plan_123'), patch('relay.billing.provider') as api:
+            path='/manage/billing/razorpay'
+            plan=dict(id='plan_123',period='monthly',interval=1,item=dict(currency='INR',amount=49900))
+            api.side_effect=[plan,HTTPException(502,'Lost reply'),plan,HTTPException(502,'Lost reply')]
+            payload=dict(action='create',period='monthly',revision='new')
+            self.assertEqual(self.client.post(path,json=payload).status_code,502)
+            pending=self.client.get('/manage/billing').json()['gateway']['monthly']
+            dismissed=self.client.post(path,json={**payload,'action':'dismiss','revision':pending['revision']})
+            self.assertEqual(dismissed.status_code,200)
+            self.assertEqual(api.call_count,2)
+            self.assertEqual(self.client.post(path,json={**payload,'revision':dismissed.json()['revision']}).status_code,502)
+            self.assertEqual(api.call_count,4)
 
     def test_early_error_headers(self):
         response=self.client.post('/manage/billing',content='broken')
@@ -507,9 +561,15 @@ class GatewayTests(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 gateway({},create)
             with patch.dict('os.environ',RAZORPAY_TEST_KEY_ID='rzp_test_fake'),patch('relay.billing.provider') as api:
-                data={'id':'sub_456','plan_id':'plan_123','status':'created','email':'private'}
-                api.side_effect=[{'id':'plan_123','period':'monthly','interval':1,'item':{'amount':49900,'currency':'INR'}},data,
-                                 {**data,'status':'active'},{**data,'status':'cancelled'}]
+                data={'id':'sub_456','plan_id':'plan_123','status':'created','email':'private','quantity':1,'total_count':12}
+                scripted=iter([{'id':'plan_123','period':'monthly','interval':1,'item':{'amount':49900,'currency':'INR'}},data,
+                               {**data,'status':'active'},{**data,'status':'cancelled'}])
+                def answer(method,path,body=None):
+                    item=next(scripted)
+                    if path=='subscriptions':
+                        item={**item,'notes':body['notes']}
+                    return item
+                api.side_effect=answer
                 result=gateway({},create)
                 self.assertNotIn('email',result)
                 self.assertFalse(api.call_args.args[2]['customer_notify'])

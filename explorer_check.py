@@ -137,15 +137,22 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
         billing.get_by_text('Cancel subscription',exact=True).click()
         expect(billing.locator('#stats')).to_contain_text('cancelled')
         # Exercise hosted checkout rendering without contacting a payment service.
+        simulated_gateway={'id':'sub_sample','status':'created','paid_count':0}
         def test_gateway(route):
             path=route.request.url.split('/manage/billing',1)[1]
             if path=='/razorpay/monthly/verify':
                 route.fulfill(json={'verified':True,'amount':49900,'currency':'INR'})
             elif path=='/razorpay/monthly/checkout':
                 route.fulfill(json={'url':'https://rzp.io/i/example'})
+            elif path=='/razorpay' and route.request.method=='POST':
+                data=route.request.post_data_json
+                assert data['action']=='reconcile' and data['subscription_id']=='sub_sample'
+                simulated_gateway.clear()
+                simulated_gateway.update(id='sub_sample',status='created',paid_count=0)
+                route.fulfill(json=simulated_gateway)
             else:
                 route.fulfill(json={'simulation':{},'prices':{'monthly':49900,'yearly':499000},
-                                    'gateway':{'monthly':{'id':'sub_sample','status':'created','paid_count':0}}})
+                                    'gateway':{'monthly':simulated_gateway}})
         billing.route('**/manage/billing**',test_gateway)
         billing.reload()
         billing.get_by_text('Verify test plan',exact=True).click()
@@ -154,6 +161,15 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
         expect(billing.locator('#gateway a')).to_have_attribute('href','https://rzp.io/i/example')
         expect(billing.locator('#gateway a')).to_have_attribute('rel','noopener noreferrer')
         assert billing.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        simulated_gateway.clear()
+        simulated_gateway.update(status='uncertain',reference='test-reference',revision='a'*24)
+        billing.reload()
+        expect(billing.locator('#gateway')).to_contain_text('Creation unconfirmed')
+        expect(billing.get_by_text('create test subscription',exact=True)).to_have_count(0)
+        billing.get_by_placeholder('sub_…').fill('sub_sample')
+        billing.get_by_text('Recover test subscription',exact=True).click()
+        expect(billing.locator('#message')).to_have_text('Test subscription recovered.')
+        expect(billing.locator('#gateway')).to_contain_text('sub_sample')
         billing.close()
         team.fill('#signin [name=key]','rl_invalid')
         team.click('#signin button')

@@ -72,6 +72,12 @@ advisories weekly and when the dependency configuration changes. It reads packag
 and versions only. It does not inspect the deployed container, host OS or customer data.
 Review failures in Actions. Arrange a separate independent review before handling paid traffic.
 
+The source security workflow uses GitHub CodeQL for Python and JavaScript on source
+changes and weekly. It publishes findings to the repository security tab with only
+code-scanning report permissions. No application credentials or workspace records
+are used. Review the actual findings as well as the workflow status; a completed
+scan does not guarantee that there are no security issues.
+
 In the private billing panel use Razorpay test credentials only. Set RAZORPAY_TEST_KEY_ID
 and RAZORPAY_TEST_KEY_SECRET in the service environment and configure a matching
 RAZORPAY_TEST_MONTHLY_PLAN or RAZORPAY_TEST_YEARLY_PLAN. Verify the plan, create a
@@ -80,3 +86,13 @@ Use only synthetic test details. Refresh status after authorization. If a link i
 or a request times out, reconcile through the provider test dashboard before retrying.
 The local link disappears after 60 seconds, which does not revoke the provider URL.
 No checkout result grants workspace access. Live billing is disabled.
+
+Gateway references and test subscription status remain in Redis without the simulator's
+24-hour expiry. Before each create request, RelayLab records a random correlation reference
+and includes it in the Razorpay test subscription notes. If the remote response is lost,
+the billing panel shows an uncertain creation and blocks further creates. In the Razorpay
+test dashboard, locate the matching subscription by its notes. Enter its subscription ID
+to recover the status. RelayLab verifies the ID, plan, amount/interval, quantity, billing
+cycle count and correlation reference. Dismiss only after confirming no matching test
+subscription exists. Redis can reset on the free plan, so the provider dashboard remains
+the source of truth. No actual customer records or payments are involved.
