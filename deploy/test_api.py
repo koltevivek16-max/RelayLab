@@ -375,3 +375,55 @@ class Workspaces(unittest.TestCase):
             self.assertEqual(scheduler.status(),'verified')
             scheduler.failed = True
             self.assertEqual(scheduler.status(),'failed')
+
+    def test_private_operations_and_queue_delay(self):
+        import time
+        self.assertEqual(self.c.get('/manage/operations',headers=self.owner).status_code,401)
+        job=self.push(self.owner).json()['id']
+        with self.db.transaction() as db:
+            db.execute("UPDATE jobs SET due=? WHERE id=?",(time.time()-120,job))
+        self.push(self.owner)
+        self.assertEqual(self.c.get('/manage/usage',headers=self.owner).status_code,401)
+        usage=self.c.get('/manage/usage',auth=self.auth).json()
+        self.assertEqual([row['used'] for row in usage],[1])
+        self.assertEqual(set(usage[0]),{'team','period','used'})
+        report=self.c.get('/manage/operations',auth=self.auth).json()
+        self.assertEqual(report['jobs'],{'queued':1})
+        self.assertGreaterEqual(report['overdue_seconds'],120)
+        metrics=self.c.get('/metrics',auth=self.auth).text
+        self.assertNotIn(job,metrics)
+        self.assertIn('relay_workspace_jobs{state="queued"} 1',metrics)
+        self.assertTrue(self.q.step())
+        self.assertEqual(self.c.get('/manage/operations',auth=self.auth).json()['overdue_seconds'],0)
+
+
+class OperatorFactor(unittest.TestCase):
+    def test_second_factor_replay_and_outage(self):
+        import base64
+        from unittest.mock import Mock,patch
+        from relay.access import Access,Login,derive
+        from fastapi import HTTPException, Response
+        cache=Mock()
+        cache.set.side_effect=[True,False,ConnectionError()]
+        secret=secrets.token_hex(20)
+        salt=secrets.token_bytes(16)
+        verifier=salt.hex()+'.'+derive(secret,salt).hex()
+        seed=base64.b32encode(secrets.token_bytes(20)).decode()
+        with self.assertRaises(ValueError):
+            Access('test',verifier,'',cache)
+        access=Access('test',verifier,seed,cache)
+        with patch('relay.access.time.time',return_value=1800000000):
+            token=access.factor.generate(1800000000).decode()
+            for code,expected in [('',401),(token,200),(token,401),(token,503)]:
+                login=Login(username='test',password=secret,code=code)
+                response=Response()
+                if expected==200:
+                    access.sign_in(login,response)
+                    self.assertIn('set-cookie',response.headers)
+                else:
+                    with self.assertRaises(HTTPException) as err:
+                        access.sign_in(login,response)
+                    self.assertEqual(err.exception.status_code,expected)
+                    self.assertNotIn('set-cookie',response.headers)
+        self.assertEqual(cache.set.call_count,3)
+        self.assertEqual(cache.set.call_args.kwargs,dict(nx=True,ex=120))

@@ -145,14 +145,18 @@ class Lab(ThreadingHTTPServer):
         super().__init__(('127.0.0.1', port), Handler)
 
     def work(self):
+        delay = .15
         while not self.stop.is_set():
             try:
                 job = self.store.claim()
                 if job:
+                    delay = .15
                     status = deliver(self.server_address, self.secret, job)
                     self.store.finish(job, status)
                 else:
-                    self.stop.wait(.15)
+                    self.stop.wait(delay)
+                    if self.store.claim_lock:
+                        delay = min(2,delay*1.6)
             except sqlite3.Error:
                 logging.exception('Worker storage error')
                 self.stop.wait(1)

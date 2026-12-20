@@ -60,6 +60,7 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
             prepare(store)
             app.state.backups = Scheduler(queue)
             clock = threading.Thread(target=app.state.backups.run,args=(lab.stop,),daemon=True)
+            app.state.backup_thread = clock
             clock.start()
             try:
                 yield
@@ -136,7 +137,7 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
     def checks():
         workers = app.state.lab.workers
         result = dict(database=False, cache=False,
-                      workers=app.state.dispatch.is_alive() and bool(workers) and all(t.is_alive() for t in workers))
+                      workers=app.state.backup_thread.is_alive() and app.state.dispatch.is_alive() and bool(workers) and all(t.is_alive() for t in workers))
         try:
             with store.transaction(False) as db:
                 db.execute('SELECT 1 FROM events LIMIT 1')
@@ -158,6 +159,10 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
     if access:
         app.post('/auth/session',include_in_schema=False)(access.sign_in)
         app.post('/auth/logout',include_in_schema=False)(access.logout)
+
+        @app.get('/auth/options',include_in_schema=False)
+        def options():
+            return {'authenticator':access.factor is not None}
 
         @app.get('/auth/me',include_in_schema=False)
         def identity(_=Depends(operator)):
@@ -267,6 +272,12 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
             lines.append(f'relay_events{{state="{state}"}} {states.get(state,0)}')
         for name, value in values.items():
             lines.extend([f'# TYPE relay_{name} gauge', f'relay_{name} {value}'])
+        report = queue.report(app.state.backups)
+        for state in ('queued','sending','retry','dead','delivered'):
+            lines.append(f'relay_workspace_jobs{{state="{state}"}} {report["jobs"].get(state,0)}')
+        lines.append(f'relay_workspace_overdue_seconds {report["overdue_seconds"]}')
+        lines.append(f'relay_backup_verified {int(report["backup"]=="verified")}')
+        lines.append(f'relay_backup_timestamp_seconds {report["backup_at"] or 0}')
         return '\n'.join(lines)+'\n'
 
     install(app,queue,operator,cache,BUDGET)
@@ -278,6 +289,9 @@ def factory():
     from .transfer import select_store
     cache = Redis.from_url(os.environ['REDIS_URL'], socket_timeout=2, socket_connect_timeout=2)
     verifier = os.getenv('RELAY_VERIFIER')
-    access = Access(os.environ['OPERATOR_NAME'],verifier) if verifier else None
+    seed = os.getenv('RELAY_TOTP_SECRET')
+    if seed is not None and not verifier:
+        raise ValueError('Authenticator requires operator sessions')
+    access = Access(os.environ['OPERATOR_NAME'],verifier,seed,cache) if verifier else None
     return create_app(select_store(os.environ),cache,os.environ['OPERATOR_PASSWORD'],
                       public_status=os.getenv('PUBLIC_STATUS') == '1',access=access)

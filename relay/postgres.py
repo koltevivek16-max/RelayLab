@@ -32,7 +32,7 @@ class PostgresStore(Store):
         self.pool = ConnectionPool(dsn, min_size=0 if backup_only else 2,
                                    max_size=2 if backup_only else 12, timeout=16,
                                    max_idle=60 if backup_only else 600,
-                                   check=ConnectionPool.check_connection if backup_only else None,
+                                   check=ConnectionPool.check_connection,
                                    kwargs={'row_factory': dict_row, 'connect_timeout': 12,
                                            'options': '-c statement_timeout=4500'}, open=False)
         self.pool.open(wait=True, timeout=20)

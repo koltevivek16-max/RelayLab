@@ -104,6 +104,16 @@ def install(app, queue, operator, cache, budget):
     def css():
         return FileResponse(STATIC/'workspaces.css')
 
+    @app.get('/manage/usage')
+    def usage(_=Depends(operator)):
+        with tx(False) as db:
+            return [dict(r) for r in db.execute('''SELECT team,period,used FROM usage_month
+                    WHERE team!='system-release' ORDER BY period DESC,team''')]
+
+    @app.get('/manage/operations')
+    def operations(_=Depends(operator)):
+        return queue.report(app.state.backups)
+
     @app.get('/manage/backups')
     def list_archives(_=Depends(operator)):
         scheduler = app.state.backups
@@ -227,6 +237,7 @@ def install(app, queue, operator, cache, budget):
     @app.get('/v1/signing-key')
     def signing_key(user=Depends(owner)):
         with tx(False) as db:
+            require_active(db,user)
             return {'key':queue.read(db.execute('SELECT secret FROM teams WHERE id=?',
                                                  (user['team'],)).fetchone()['secret'])}
 
@@ -236,6 +247,7 @@ def install(app, queue, operator, cache, budget):
             raise HTTPException(403,'Publish-only key')
         team = user['team']
         with tx(False) as db:
+            require_active(db,user)
             data = summary(db,db.execute('SELECT * FROM teams WHERE id=?',(team,)).fetchone())
             data.update(role=user['role'],user=user['label'])
             data['stats'] = {r['state']:r['n'] for r in db.execute(
@@ -336,4 +348,4 @@ def install(app, queue, operator, cache, budget):
             status = backup.status()
             return {'commit':commit[:7],**dict(row),'backup':status,
                     'separate_backup':backup.external,
-                    'migration_complete':bool(os.getenv('RELAY_PRIMARY_URL'))} if row else {'state':'unavailable'}
+                    'migration_complete':getattr(queue.store,'cutover_verified',False)} if row else {'state':'unavailable'}

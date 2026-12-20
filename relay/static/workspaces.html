@@ -15,10 +15,15 @@
 <section><h2>Accept invitation</h2><p>Register with a single-use code from the operator or workspace owner.</p>
 <form id="join" method="post"><label>Display name<input name="name" required maxlength="60"></label><label>Invitation code<input required autocomplete="off" type="password" name="code"></label><button>Register →</button></form></section></div>
 <section id="admin" hidden>
+<h2>Service health</h2>
+<div id="operations" aria-live="polite">Checking queue and recovery…</div>
+<button id="check-health">Check now</button>
 <h2>Operator / routes</h2><p>Approve only destinations you control or have permission to use. Routes are fixed after creation. Leave the destination blank on Render for a signed round trip to the built-in inbox.</p>
 <form id="create" method="post" class="grid"><label>Company<input name="name" maxlength="60" required></label><label>Monthly events<input name="quota" type="number" min="1" max="10000" required value="500"></label>
 <label>Destination URL<input type="url" name="target" placeholder="https://shop.example/hooks"></label><label>Optional failure webhook<input type="url" name="alert" placeholder="https://alerts.example/notify"></label><button>Create &amp; invite owner</button></form>
 <div id="teams"></div>
+<button id="usage-report">Export monthly usage ↓</button>
+<p>CSV includes workspace IDs, UTC months and accepted event counts. Retries do not count again. No payments are collected.</p>
 <h2>Workspace backup</h2><p>Encrypted copy of all workspaces, delivery records, access records and usage. Store it privately. Recovery requires the original server encryption key, separate from your sign-in password.</p>
 <div id="archives"></div><button id="backup">Download encrypted backup ↓</button> <a href="https://github.com/koltevivek16-max/RelayLab/blob/main/docs/pilot.md#workspace-backups">Recovery instructions</a></section>
 <div id="desk" hidden>
@@ -31,5 +36,9 @@
 </div></div>
 <section><h2>Connect a service</h2><p>Owners can issue a publish-only key. Your server can then submit an event with a unique reference. Reuse the reference when retrying the same event.</p>
 <pre id="sample"></pre><p>Free pilot · No card or automatic billing · 4 KB per event · Seven-day history for completed events. Free hosting can sleep. Keep an independent copy of your data.</p></section>
+<section><details><summary>Privacy and pilot terms</summary>
+<p>Only send test data to endpoints you control. Do not submit personal information, credentials or payment data. RelayLab stores workspace labels, access records, usage and encrypted delivery content in PostgreSQL on Neon. The Render service decrypts events to deliver them to your configured receiver. The receiver controls its own copies.</p>
+<p>Completed workspace events are eligible for cleanup after seven days. Encrypted backups retain up to seven daily copies. Usage and workspace records can persist longer. Ask the operator who invited you for access or deletion requests. Revoke unused keys and keep the signing key private.</p>
+<p>Delivery can be delayed or repeated. Deduplicate using Relay-Id. This free pilot has no uptime commitment or automatic charges. For help, share only the event ID and time with your operator.</p></details></section>
 <footer>RELAYLAB / 03 &nbsp; · &nbsp; <a href="https://github.com/koltevivek16-max/RelayLab/blob/main/docs/pilot.md">Integration guide ↗</a></footer>
 </main></body></html>

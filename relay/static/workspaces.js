@@ -49,10 +49,36 @@ window.addEventListener('pagehide',()=>{key='';$('value').textContent='';$('desk
 window.addEventListener('pageshow',e=>{if(e.persisted) location.reload()});
 $('sample').textContent='curl '+location.origin+'/v1/events -H "Authorization: Bearer $RELAY_KEY"\n  -H "Content-Type: application/json" -H "Idempotency-Key: release-018"\n  -d \'{"type":"deployment.completed","version":"1.8"}\''.replaceAll('\n',' ');
 $('sample').textContent=$('sample').textContent.replaceAll('\n',' ');
+async function operations(){
+  const panel=$('operations');
+  try{
+    const d=await api('/manage/operations');
+    const verified=d.backup==='verified'&&d.external;
+    const when=d.backup_at?new Date(d.backup_at*1000).toLocaleString():'No verified copy';
+    panel.replaceChildren(
+      el('strong',(d.external?'Separate backup':'Local backup')+' · '+d.backup,verified?'delivered':'dead'),
+      el('p',when),
+      el('p',[(d.jobs.queued||0)+' queued',(d.jobs.retry||0)+' retrying',(d.jobs.dead||0)+' failed'].join('  /  ')),
+      el('strong',d.overdue_seconds+'s overdue · longest wait',d.overdue_seconds>=60?'dead':''),
+      el('p','Checked '+new Date().toLocaleTimeString()));
+  }catch{
+    panel.replaceChildren(el('strong','Status unavailable. Check your session and service health.','dead'));
+  }
+}
+$('usage-report').onclick=guard(async()=>{
+  const records=await api('/manage/usage');
+  const csv=['workspace_id,month_utc,events',...records.map(r=>[r.team,r.period,r.used].join(','))].join('\r\n');
+  const a=el('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download='relay-usage.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+});
+$('check-health').onclick=guard(operations);
+setInterval(()=>{if(!$('admin').hidden&&!document.hidden)operations()},60000);
 async function admin(){
   if(!(await fetch('/auth/me')).ok && !['localhost','127.0.0.1'].includes(location.hostname)) return;
   const teams=await api('/manage/teams');
   $('admin').hidden=false;
+  operations();
   showArchives().catch(()=>{$('archives').textContent='Could not load backup history.'});
   $('teams').replaceChildren();
   for(const t of teams){
@@ -63,7 +89,7 @@ async function admin(){
       await api('/manage/teams/'+t.id+'/plan',{paused,quota:Number(input.value)});
       await admin();
     };
-    row.append(el('b',t.name+' / '+t.destination),el('small',t.period+' · '+t.used+' used'),input,
+    row.append(el('b',t.name+' / '+t.destination+' · '+t.id),el('small',t.period+' · '+t.used+' used'),input,
       control('Save limit',()=>update(t.paused)),control(t.paused?'Resume':'Pause',()=>update(!t.paused)),
       control('Reset access',async()=>{
         if(!confirm('Revoke all member and API keys for '+t.name+' and issue a new owner invitation?')) return;
@@ -123,6 +149,8 @@ async function refresh(){
   for(const [name,v] of [['Usage · '+d.period,d.used+' / '+d.quota],['Delivered',(s.delivered||0)],['In flight',(s.queued||0)+(s.retry||0)+(s.sending||0)],['Failed',s.dead||0]]){
     const node=el('div',name);node.append(el('b',v));$('stats').append(node);
   }
+  if(d.used>=d.quota)$('stats').append(el('strong','Monthly limit reached','dead'));
+  else if(d.used>=d.quota*.8)$('stats').append(el('strong','20% or less of monthly quota left'));
   const opened=new Set([...$('jobs').querySelectorAll('details[open]')].map(n=>n.id));
   $('jobs').replaceChildren();
   if(!d.jobs.length) $('jobs').append(el('p','No deliveries match this view.'));

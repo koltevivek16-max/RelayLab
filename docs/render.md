@@ -1,19 +1,20 @@
-# Render preview deployment
+# RelayLab hosting and recovery
 
-The [Blueprint](../render.yaml) defines one Docker service, one PostgreSQL database and one Redis-compatible Key Value instance in Singapore. It selects Free on each resource, disables automatic application deploys, and denies direct external database and cache access.
+The current service uses a direct Neon primary and a second Neon project for encrypted workspace archives. Render runs the app and cache. The old source is fenced against writes and detached. Its expiry no longer controls app startup. Never reconnect a stale source as a writable fallback.
 
-## Cost boundary
+## Existing migrated service
 
-Check [Render's Free plan](https://render.com/docs/free) and the workspace's Billing page first. Use a workspace without a payment method for a strict zero-spend preview. Do not continue if Render requests a card, an upgrade, any paid resource or a configuration with billable overages. Use a clean workspace so existing resources are not replaced. Free PostgreSQL expires after 30 days. The app can sleep after 15 idle minutes and retries pause during sleep. This profile is for evaluation with synthetic orders.
+Keep RELAY_PRIMARY_URL and RELAY_BACKUP_URL private and on separate direct database endpoints. Leave RELAY_COPY_ONCE and DATABASE_URL unset after the switch. Preserve the original encryption root and store it separately from your backups. Changing OPERATOR_PASSWORD when it is also the encryption root makes existing data unreadable. Rotate the sign-in password through RELAY_VERIFIER instead.
 
-## Deployment and verification
+Use /ready to check dependencies and /release-check for the current revision, signed receipt, backup and migration. The migration indicator requires a committed database marker and successful key check. A delivery record for an unchanged revision is historical. Deploy a new revision for a fresh signed round trip. The operator view at /workspaces reports the oldest overdue job and backup verification. Monitor /metrics with operator access. Investigate overdue work over 60 seconds, dead jobs and a zero backup verification gauge. The browser view cannot notify anyone when closed.
 
-1. Open [Deploy to Render](https://render.com/deploy?repo=https://github.com/koltevivek16-max/RelayLab) and review the three resource plans before applying. Never commit connection strings or passwords.
-2. Open the assigned HTTPS origin. The public status page reads the database, pings Redis and checks worker threads. Check /ready for HTTP 200. The API, metrics and operator UI must require authentication.
-3. Open /console as operator with the generated OPERATOR_PASSWORD in the web service Environment tab. Keep this value private. Use a private browser session. Submit the lost-confirmation scenario, confirm two attempts and one recorded order, and test the dead-letter replay.
-4. Watch workspace usage and expiry. To remove the preview, delete its web service and, after preserving any required records, its dedicated Key Value instance and database. Never delete unrelated resources.
+## New installation only
 
-The receiver remains internal. Do not send real merchant data. For sustained deployment see [the operating guide](operations.md) and [security limits](../SECURITY.md).
+The Blueprint provisions a free web service and cache without creating a short-lived database. Supply DATABASE_URL for an empty dedicated external PostgreSQL database and RELAY_BACKUP_URL for a separate empty database at first setup. Both require trusted direct TLS connections. Use the original migration procedure only when copying an existing installation. Keep deployments manual. Check provider limits before deploying. Stop at any payment or upgrade prompt. Free hosting may sleep, interrupting workers until wake-up. There is no continuous delivery guarantee.
+
+## Optional operator authenticator
+
+Use a trusted private terminal to run python make_verifier.py for a new unique password. Store the output only in the service secret RELAY_VERIFIER with OPERATOR_NAME set. To add a second factor, run python make_verifier.py --authenticator locally and follow the prompts. Keep the recovery copy private. Add the tested seed as RELAY_TOTP_SECRET and redeploy. Sign in from a private window using your authenticator. Session sign-in requires Redis to reject code reuse. If the device is lost, use the secured Render account to replace the seed and rotate the verifier. Never put secrets in issues, chat, source code or URLs.
 
 ## Public demonstration data
 

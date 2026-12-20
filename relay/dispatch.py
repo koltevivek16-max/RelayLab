@@ -114,6 +114,16 @@ class Queue:
                              'status':status,'workspace':row['team']},'alert')
         return True
 
+    def report(self, backups):
+        now = time.time()
+        with self.store.transaction(False) as db:
+            totals = {r['state']:r['n'] for r in db.execute(
+                "SELECT state,count(*) AS n FROM jobs WHERE team!='system-release' GROUP BY state")}
+            oldest = db.execute('''SELECT min(j.due) AS due FROM jobs j JOIN teams t ON j.team=t.id
+                WHERE t.paused=0 AND j.state IN ('retry','queued','sending')''').fetchone()['due']
+        return dict(jobs=totals,overdue_seconds=max(0,int(now-oldest)) if oldest else 0,
+                    backup=backups.status(),backup_at=backups.last,external=backups.external)
+
     def run(self, stop):
         clean = 0
         while not stop.is_set():
@@ -121,8 +131,8 @@ class Queue:
                 if time.time()>clean:
                     cutoff = time.time()-7*86400
                     with self.store.transaction() as db:
-                        db.execute("DELETE FROM jobs WHERE created<? AND state IN ('dead','delivered')",(cutoff,))
-                        db.execute('DELETE FROM receipts WHERE received<?',(cutoff,))
+                        db.execute("DELETE FROM jobs WHERE created<? AND state IN ('dead','delivered') AND team!='system-release'",(cutoff,))
+                        db.execute("DELETE FROM receipts WHERE received<? AND team!='system-release'",(cutoff,))
                         db.execute('DELETE FROM members WHERE expires>0 AND expires<?',(time.time(),))
                     clean = time.time()+3600
                 if not self.step():

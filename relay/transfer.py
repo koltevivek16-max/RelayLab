@@ -71,21 +71,29 @@ def migrate(source,target,master):
 def select_store(env):
     url = env.get('RELAY_PRIMARY_URL')
     if not url:
-        return PostgresStore(env['DATABASE_URL'])
+        source = env['DATABASE_URL']
+        if env.get('RENDER_EXTERNAL_HOSTNAME'):
+            source = secure(source)
+        return PostgresStore(source)
     master = env.get('RELAY_DATA_KEY') or env['OPERATOR_PASSWORD']
     target = PostgresStore(secure(url))
     try:
-        Queue(target,master)
+        # Never return a marked target with an unrelated encryption root.
+        queue = Queue(target,master)
         prepare(target)
         with target.pool.connection() as db:
             if db.execute("SELECT to_regclass('relay_cutover') AS name").fetchone()['name']:
                 if db.execute('SELECT 1 FROM relay_cutover WHERE id=1').fetchone():
+                    for row in db.execute('SELECT secret FROM teams'):
+                        queue.read(row['secret'])
+                    target.cutover_verified = True
                     return target
         if env.get('RELAY_COPY_ONCE')!='1':
             raise ValueError('Fresh migration requires explicit approval')
         source = PostgresStore(env['DATABASE_URL'])
         try:
             migrate(source,target,master)
+            target.cutover_verified = True
         finally:
             source.pool.close()
         return target

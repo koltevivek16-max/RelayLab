@@ -88,6 +88,12 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
         expect(team.locator('#manage')).to_be_visible()
         assert team.evaluate('document.documentElement.scrollWidth <= innerWidth')
         team.click('#manage')
+        expect(team.locator('#operations')).to_contain_text('queued')
+        team.click('#check-health')
+        expect(team.locator('#operations')).to_contain_text('overdue')
+        with team.expect_download() as usage:
+            team.click('#usage-report')
+        assert usage.value.path().read_text().strip()=='workspace_id,month_utc,events'
         team.fill('#create [name=name]','Sample')
         team.fill('#create [name=target]','https://ci.invalid/hook')
         team.click('#create button')

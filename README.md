@@ -6,7 +6,7 @@ The invite-only pilot supports signed HTTPS webhooks, per-company usage limits a
 
 **[Live demonstration](https://relaylab.onrender.com)** · [Operator console](https://relaylab.onrender.com/console)
 
-Explore five recorded deliveries in the animated explorer. Select a scenario, pause with Space, scrub through attempts or download a JSON trace. The console adds order submission, search, activity history, replay and manual refresh. It cannot submit orders. The free preview can sleep and its database expires January 17, 2027.
+Explore five recorded deliveries in the animated explorer. Select a scenario, pause with Space, scrub through attempts or download a JSON trace. The console adds order submission, search, activity history, replay and manual refresh. It cannot submit orders. The hosted pilot uses Neon PostgreSQL with a separate encrypted backup destination. Render can sleep and delay retries. Check [release health](https://relaylab.onrender.com/release-check) before a demonstration.
 
 [Render deployment guide](docs/render.md) · [Deploy to Render](https://render.com/deploy?repo=https://github.com/koltevivek16-max/RelayLab)
 

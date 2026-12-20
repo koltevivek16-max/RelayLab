@@ -1,6 +1,7 @@
 """Only operator-approved HTTPS routes. Connect to the validated address once."""
 import http.client
 import time
+import threading
 import math
 from email.utils import parsedate_to_datetime
 import ipaddress
@@ -49,7 +50,20 @@ def send(url, body, headers):
     conn = DirectHTTPS(host, context=ssl.create_default_context(), timeout=5)
     try:
         conn.request('POST', url[len('https://'+host):] or '/', body, headers)
-        with conn.getresponse() as response:
-            return response.status, retry_delay(response.getheader("Retry-After"))
+        # Per-read timeouts alone allow slow headers to monopolize the worker.
+        sock = conn.sock
+        def end_read():
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        deadline = threading.Timer(10,end_read)
+        deadline.daemon = True
+        deadline.start()
+        try:
+            with conn.getresponse() as response:
+                return response.status, retry_delay(response.getheader("Retry-After"))
+        finally:
+            deadline.cancel()
     finally:
         conn.close()
