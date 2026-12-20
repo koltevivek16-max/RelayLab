@@ -20,7 +20,7 @@ def derive(password, salt):
 
 class Login(BaseModel):
     username: str = Field(min_length=1, max_length=80)
-    password: SecretStr
+    password: SecretStr = Field(max_length=256)
     code: SecretStr = SecretStr('')
 
 
@@ -86,6 +86,12 @@ class Access:
             return {'username':self.name}
         finally:
             self.login_slot.release()
+
+    def revoke_all(self, response: Response):
+        with self.lock:
+            self.sessions.clear()
+        response.delete_cookie(COOKIE,path='/',secure=True,httponly=True,samesite='strict')
+        return {'signed_out':True}
 
     def logout(self, request: Request, response: Response):
         token = request.cookies.get(COOKIE,'')

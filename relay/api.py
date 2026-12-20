@@ -1,5 +1,6 @@
 """Authenticated operator console. The demo receiver stays on a private loopback port."""
 import os
+import time
 import secrets
 import sqlite3
 import threading
@@ -66,6 +67,7 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
                 yield
             finally:
                 lab.stop.set()
+                queue.wake.set()
                 worker.join(timeout=12)
                 clock.join(timeout=12)
                 lab.shutdown()
@@ -110,11 +112,13 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
             if not size.isdigit() or len(size)>5 or int(size)>4096 or 'transfer-encoding' in request.headers:
                 return JSONResponse({'error':'Expected at most 4096 bytes'},413)
         response = await call_next(request)
+        response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=(), payment=()'
+        response.headers['X-Frame-Options']='DENY'
         if public_status:
             response.headers['Strict-Transport-Security'] = 'max-age=86400'
             response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['Cache-Control'] = 'no-store'
-        response.headers['Content-Security-Policy'] = "default-src 'self'; frame-ancestors 'none'"
+        response.headers['Content-Security-Policy'] = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
         response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
 
@@ -137,7 +141,7 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
     def checks():
         workers = app.state.lab.workers
         result = dict(database=False, cache=False,
-                      workers=app.state.backup_thread.is_alive() and app.state.dispatch.is_alive() and bool(workers) and all(t.is_alive() for t in workers))
+                      workers=time.monotonic()-queue.last_poll<90 and app.state.backup_thread.is_alive() and app.state.dispatch.is_alive() and bool(workers) and all(t.is_alive() for t in workers))
         try:
             with store.transaction(False) as db:
                 db.execute('SELECT 1 FROM events LIMIT 1')
@@ -159,6 +163,10 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
     if access:
         app.post('/auth/session',include_in_schema=False)(access.sign_in)
         app.post('/auth/logout',include_in_schema=False)(access.logout)
+
+        @app.post('/auth/logout-all',include_in_schema=False)
+        def revoke_all(response: Response, _=Depends(operator)):
+            return access.revoke_all(response)
 
         @app.get('/auth/options',include_in_schema=False)
         def options():
@@ -281,6 +289,8 @@ def create_app(store, cache, password, *, limit=120, public_status=False, access
         return '\n'.join(lines)+'\n'
 
     install(app,queue,operator,cache,BUDGET)
+    from . import billing
+    billing.install(app,cache,operator,write_access)
     return app
 
 

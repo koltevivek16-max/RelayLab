@@ -55,6 +55,7 @@ async function operations(){
     const d=await api('/manage/operations');
     const verified=d.backup==='verified'&&d.external;
     const when=d.backup_at?new Date(d.backup_at*1000).toLocaleString():'No verified copy';
+    document.title=(!verified||d.overdue_seconds>=60||d.jobs.dead)?'Attention · RelayLab':'RelayLab · Workspaces';
     panel.replaceChildren(
       el('strong',(d.external?'Separate backup':'Local backup')+' · '+d.backup,verified?'delivered':'dead'),
       el('p',when),
@@ -62,6 +63,7 @@ async function operations(){
       el('strong',d.overdue_seconds+'s overdue · longest wait',d.overdue_seconds>=60?'dead':''),
       el('p','Checked '+new Date().toLocaleTimeString()));
   }catch{
+    document.title='Status unavailable · RelayLab';
     panel.replaceChildren(el('strong','Status unavailable. Check your session and service health.','dead'));
   }
 }
@@ -78,6 +80,16 @@ async function admin(){
   if(!(await fetch('/auth/me')).ok && !['localhost','127.0.0.1'].includes(location.hostname)) return;
   const teams=await api('/manage/teams');
   $('admin').hidden=false;
+  fetch('/auth/options').then(r=>r.ok?r.json():null).then(options=>{
+    if(!options)return;
+    $('factor-state').textContent=options.authenticator?'Operator 2FA enabled':'Operator 2FA is off. Follow the private setup guide before inviting customers.';
+    $('revoke-sessions').hidden=false;
+  }).catch(()=>{});
+  $('revoke-sessions').onclick=guard(async()=>{
+    if(confirm('Sign out every operator session, including this browser?')){
+      await api('/auth/logout-all',{});location.replace('/console');
+    }
+  });
   operations();
   showArchives().catch(()=>{$('archives').textContent='Could not load backup history.'});
   $('teams').replaceChildren();

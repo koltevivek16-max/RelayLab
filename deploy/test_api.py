@@ -10,6 +10,20 @@ from relay.store import Store
 
 
 class Cache:
+    def __init__(self):
+        import threading
+        self.data={}
+        self.mutex=threading.Lock()
+
+    def get(self,key):
+        return self.data.get(key)
+
+    def lock(self,key,**kwargs):
+        return self.mutex
+
+    def set(self,key,value,**kwargs):
+        self.data[key]=value
+
     count = 0
     online = True
 
@@ -50,6 +64,24 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.send(**{'Sec-Fetch-Site':'cross-site'}).status_code,403)
         self.assertEqual(self.send(True).status_code,400)
         self.assertEqual(self.send('5'*5000).status_code,413)
+
+    def test_billing_boundary(self):
+        for path in ['/billing','/billing.js','/manage/billing']:
+            self.assertEqual(self.client.get(path,auth=None).status_code,401)
+        path='/manage/billing'
+        payload={'action':'start','revision':'new','period':'yearly'}
+        self.assertEqual(self.client.post(path,auth=None,json=payload).status_code,401)
+        self.assertEqual(self.client.post(path,json={**payload,'amount':1}).status_code,400)
+        result=self.client.post(path,json=payload).json()
+        self.assertEqual(result['invoices'][0]['amount'],499000)
+        self.assertEqual(self.client.post(path,json=payload).status_code,409)
+        self.cache.count=0
+        for action,status in [('fail','past_due'),('recover','active'),('cancel','cancelled')]:
+            result=self.client.post(path,json={'revision':result['revision'],'action':action}).json()
+            self.assertEqual(result['status'],status)
+        self.assertEqual(len(result['invoices']),2)
+        self.assertTrue(all(i['paid'] for i in result['invoices']))
+        self.assertEqual(self.client.get('/manage/teams').json(),[])
 
     def test_limits(self):
         self.assertEqual(self.send().status_code,201)
@@ -129,6 +161,8 @@ class SessionTests(unittest.TestCase):
                 self.assertIn('Delivery console',client.get('/console').text)
                 self.assertEqual(client.post('/api/events',headers={'Idempotency-Key':'one'},
                                  json={'mode':'healthy','amount':42}).status_code,201)
+                self.assertEqual(client.post('/auth/logout-all',json={}).status_code,200)
+                self.assertEqual(client.post('/auth/logout-all',json={}).status_code,401)
                 self.assertEqual(client.post('/auth/logout',json={}).status_code,200)
                 self.assertEqual(client.get('/api/events',headers={'Cookie':'__Host-relay='+token}).status_code,401)
 
@@ -427,3 +461,113 @@ class OperatorFactor(unittest.TestCase):
                     self.assertNotIn('set-cookie',response.headers)
         self.assertEqual(cache.set.call_count,3)
         self.assertEqual(cache.set.call_args.kwargs,dict(nx=True,ex=120))
+
+
+class GatewayTests(unittest.TestCase):
+    def test_razorpay_contract(self):
+        from relay.billing import GatewayAction,gateway,plans
+        from unittest.mock import patch
+        from fastapi import HTTPException
+        create=GatewayAction(action='create',revision='new',period='monthly')
+        with patch.dict('os.environ',RAZORPAY_TEST_KEY_ID='rzp_live_invalid',
+                        RAZORPAY_TEST_KEY_SECRET='stub',RAZORPAY_TEST_MONTHLY_PLAN='plan_123'):
+            self.assertFalse(plans())
+            with self.assertRaises(HTTPException):
+                gateway({},create)
+            with patch.dict('os.environ',RAZORPAY_TEST_KEY_ID='rzp_test_fake'),patch('relay.billing.provider') as api:
+                data={'id':'sub_456','plan_id':'plan_123','status':'created','email':'private'}
+                api.side_effect=[{'period':'monthly','interval':1,'item':{'amount':49900,'currency':'INR'}},data,
+                                 {**data,'status':'active'},{**data,'status':'cancelled'}]
+                result=gateway({},create)
+                self.assertNotIn('email',result)
+                self.assertFalse(api.call_args.args[2]['customer_notify'])
+                self.assertEqual(gateway(result,create.model_copy(update={'action':'refresh'}))['status'],'active')
+                self.assertEqual(gateway(result,create.model_copy(update={'action':'cancel'}))['status'],'cancelled')
+                self.assertEqual(api.call_args.args[1],'subscriptions/sub_456/cancel')
+
+
+class Monitoring(unittest.TestCase):
+    def test_failed_dependency_cannot_report_healthy(self):
+        from deploy.check_health import check
+        from unittest.mock import patch
+        ok=dict(state='delivered',received=1,backup='verified',separate_backup=True,migration_complete=True)
+        for k in [None,*ok]:
+            with patch('deploy.check_health.get',side_effect=[{'status':'ready'},ok if k is None else {**ok,k:None}]):
+                self.assertEqual(check(),k is None)
+
+
+class ReceiverTest(unittest.TestCase):
+    def test_https_retry_against_separate_receiver(self):
+        # Independent receiver in a disposable TLS server. No live service or customer credentials.
+        import datetime, hashlib, hmac, json, socket, ssl, threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from unittest.mock import patch
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes,serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from relay.dispatch import Queue
+        key=ec.generate_private_key(ec.SECP256R1())
+        host='receiver.test'
+        name=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,host)])
+        now=datetime.datetime.now(datetime.timezone.utc)
+        cert=(x509.CertificateBuilder().issuer_name(name).subject_name(name)
+              .public_key(key.public_key()).serial_number(x509.random_serial_number())
+              .not_valid_before(now-datetime.timedelta(minutes=1)).not_valid_after(now+datetime.timedelta(hours=1))
+              .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]),critical=False)
+              .sign(key,hashes.SHA256()))
+        tmp=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        pem=tmp/'server.pem'
+        pem.write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,
+                                         serialization.NoEncryption())+cert.public_bytes(serialization.Encoding.PEM))
+        tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(pem)
+        client=ssl.create_default_context(cadata=cert.public_bytes(serialization.Encoding.PEM).decode())
+        received=[]
+        secret=secrets.token_hex(16)
+        class Receiver(BaseHTTPRequestHandler):
+            def log_message(self,*args):
+                pass
+            def do_POST(self):
+                body=self.rfile.read(int(self.headers['Content-Length']))
+                event=self.headers['Relay-Id']
+                msg=(self.headers['Relay-Timestamp']+'.'+event+'.').encode()+body
+                signed=hmac.new(secret.encode(),msg,hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(signed,self.headers['Relay-Signature']):
+                    self.send_error(403)
+                    return
+                received.append((event,json.loads(body)))
+                self.send_response(503 if len(received)==1 else 204)
+                self.end_headers()
+        server=self.enterContext(HTTPServer(('127.0.0.1',0),Receiver))
+        server.socket=tls.wrap_socket(server.socket,server_side=True)
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        self.addCleanup(thread.join,3)
+        self.addCleanup(server.shutdown)
+        queue=Queue(Store(tmp/'test.sqlite'),secrets.token_hex(24))
+        with queue.store.transaction() as db:
+            db.execute("INSERT INTO teams VALUES('t','Test',?,'',?,3,0)",
+                       (queue.seal('https://receiver.test/hook'),queue.seal(secret)))
+            ident=queue.enqueue(db,'t','example',{'ok':True})
+        connect=socket.create_connection
+        def route(addr,timeout):
+            self.assertEqual(addr,('8.8.8.8',443))
+            return connect(server.server_address,timeout)
+        def resolve(*args,**kwargs):
+            if args[0]=='127.0.0.1':
+                return original(*args,**kwargs)
+            return [(socket.AF_INET,socket.SOCK_STREAM,6,'',('8.8.8.8',443))]
+        original=socket.getaddrinfo
+        with patch('relay.outbound.ssl.create_default_context',return_value=client),patch(
+                'relay.outbound.socket.getaddrinfo',side_effect=resolve),patch(
+                'relay.outbound.socket.create_connection',side_effect=route):
+            self.assertTrue(queue.step())
+            with queue.store.transaction() as db:
+                record=db.execute('SELECT state,due,created FROM jobs').fetchone()
+                self.assertEqual(record['state'],'retry')
+                self.assertGreaterEqual(record['due']-record['created'],5)
+                db.execute('UPDATE jobs SET due=0')
+            self.assertTrue(queue.step())
+        with queue.store.transaction(False) as db:
+            self.assertEqual(tuple(db.execute('SELECT state,tries FROM jobs').fetchone()),('delivered',2))
+        self.assertEqual(received,[(ident,{'ok':True})]*2)

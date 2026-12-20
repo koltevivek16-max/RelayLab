@@ -1,0 +1,19 @@
+name: RelayLab service health
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/health.yml', 'deploy/check_health.py']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'koltevivek16-max/RelayLab' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 deploy/check_health.py

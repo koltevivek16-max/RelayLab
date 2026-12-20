@@ -10,7 +10,7 @@ if __name__=='__main__':
         import time
         from cryptography.hazmat.primitives.twofactor.totp import TOTP
         from cryptography.hazmat.primitives.hashes import SHA1
-        if not sys.stdout.isatty():
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
             raise SystemExit('Use a private interactive terminal')
         key=secrets.token_bytes(20)
         print('Enter this private setup key into your authenticator (time-based, SHA1, 6 digits, 30 seconds).')
@@ -20,7 +20,13 @@ if __name__=='__main__':
             raise SystemExit('Verification failed. Discard the setup key.')
         print('Confirmed. Store that key securely and set RELAY_TOTP_SECRET on the service.')
         raise SystemExit()
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise SystemExit('Run in a private interactive terminal.')
     password=getpass.getpass('New operator password: ')
+    if password!=getpass.getpass('Repeat new password: '):
+        raise SystemExit('Passwords did not match. No change made.')
+    if len(password)>256:
+        raise SystemExit('Use at most 256 characters.')
     if len(password)<15:
         raise SystemExit('Use at least 15 characters.')
     salt=secrets.token_bytes(16)

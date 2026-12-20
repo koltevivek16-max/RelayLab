@@ -1,6 +1,7 @@
 # RelayLab
 
 **[Open workspaces](https://relaylab.onrender.com/workspaces) · [Integration and recovery guide](docs/pilot.md)**
+**[Operator setup in Hindi](docs/owner-hi.md) · [Billing sandbox (operator only)](https://relaylab.onrender.com/billing)**
 
 The invite-only pilot supports signed HTTPS webhooks, per-company usage limits and delivery reports. The original test bench below stays isolated. Use non-sensitive events only on free hosting.
 

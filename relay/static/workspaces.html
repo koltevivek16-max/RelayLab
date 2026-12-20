@@ -15,7 +15,8 @@
 <section><h2>Accept invitation</h2><p>Register with a single-use code from the operator or workspace owner.</p>
 <form id="join" method="post"><label>Display name<input name="name" required maxlength="60"></label><label>Invitation code<input required autocomplete="off" type="password" name="code"></label><button>Register →</button></form></section></div>
 <section id="admin" hidden>
-<h2>Service health</h2>
+<h2>Service health <a href="/billing">Billing sandbox ↗</a></h2>
+<p id="factor-state"></p><button hidden id="revoke-sessions">Sign out all operator sessions</button>
 <div id="operations" aria-live="polite">Checking queue and recovery…</div>
 <button id="check-health">Check now</button>
 <h2>Operator / routes</h2><p>Approve only destinations you control or have permission to use. Routes are fixed after creation. Leave the destination blank on Render for a signed round trip to the built-in inbox.</p>

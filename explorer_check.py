@@ -14,6 +14,19 @@ from relay.store import Store
 
 
 class LocalHealth:
+    def __init__(self):
+        self.data={}
+        self.mutex=threading.Lock()
+
+    def get(self,key):
+        return self.data.get(key)
+
+    def lock(self,key,**kwargs):
+        return self.mutex
+
+    def set(self,key,value,**kwargs):
+        self.data[key]=value
+
     def ping(self):
         return True
 
@@ -94,6 +107,25 @@ with tempfile.TemporaryDirectory() as temp, socket.socket() as sock, sync_playwr
         with team.expect_download() as usage:
             team.click('#usage-report')
         assert usage.value.path().read_text().strip()=='workspace_id,month_utc,events'
+        billing=context.new_page()
+        billing.set_viewport_size({'width':360,'height':800})
+        billing.on('pageerror',lambda exc: errors.append(str(exc)))
+        billing.goto(origin+'/billing')
+        billing.select_option('#period','yearly')
+        billing.get_by_text('Start test',exact=True).click()
+        expect(billing.locator('#stats')).to_contain_text('active')
+        billing.get_by_text('Simulate failure',exact=True).click()
+        expect(billing.locator('#stats')).to_contain_text('past_due')
+        billing.get_by_text('Retry payment',exact=True).click()
+        expect(billing.locator('#stats')).to_contain_text('active')
+        assert billing.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        with billing.expect_download() as invoice:
+            billing.locator('#invoices button').first.click()
+        assert 'SIMULATION ONLY' in invoice.value.path().read_text(encoding='utf8')
+        billing.on('dialog',lambda d:d.accept())
+        billing.get_by_text('Cancel subscription',exact=True).click()
+        expect(billing.locator('#stats')).to_contain_text('cancelled')
+        billing.close()
         team.fill('#create [name=name]','Sample')
         team.fill('#create [name=target]','https://ci.invalid/hook')
         team.click('#create button')

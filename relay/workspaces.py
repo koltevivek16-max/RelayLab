@@ -302,6 +302,7 @@ def install(app, queue, operator, cache, budget):
                  AND EXISTS(SELECT 1 FROM teams WHERE id=? AND paused=0)""",
                  (time.time(),user['team'],event,user['team'])).rowcount:
                 raise HTTPException(409,'Replay unavailable')
+        queue.wake.set()
         return {'queued':True}
 
     @app.post('/inbox/{team}')

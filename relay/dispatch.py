@@ -6,6 +6,7 @@ import json
 import logging
 import secrets
 import time
+import threading
 from cryptography.fernet import Fernet
 from . import outbound
 
@@ -49,6 +50,8 @@ def signature(key, stamp, event, body):
 class Queue:
     def __init__(self, store, master):
         self.store = store
+        self.wake = threading.Event()
+        self.last_poll = time.monotonic()
         self.box = Fernet(base64.urlsafe_b64encode(hmac.digest(master.encode(), b'relaylab/workspaces/v1','sha256')))
         with store.transaction() as db:
             if store.claim_lock:
@@ -69,6 +72,7 @@ class Queue:
         db.execute("""INSERT INTO jobs(id,team,idem,fingerprint,body,kind,created,due,state)
                       VALUES(?,?,?,?,?,?,?,?,'queued')""",
                    (job,team,idem,digest(body),self.seal(body),kind,now,now))
+        self.wake.set()
         return job
 
     def step(self):
@@ -79,6 +83,7 @@ class Queue:
                 JOIN teams t ON t.id=j.team WHERE t.paused=0 AND j.due<=?
                 AND j.state IN ('queued','retry','sending') ORDER BY j.due LIMIT 1"""
                 + self.store.claim_lock,(now,)).fetchone()
+            self.last_poll = time.monotonic()
             if not row:
                 return False
             db.execute("UPDATE jobs SET lease=?,due=?,state='sending' WHERE id=?",
@@ -126,6 +131,7 @@ class Queue:
 
     def run(self, stop):
         clean = 0
+        delay = .5
         while not stop.is_set():
             try:
                 if time.time()>clean:
@@ -135,8 +141,12 @@ class Queue:
                         db.execute("DELETE FROM receipts WHERE received<? AND team!='system-release'",(cutoff,))
                         db.execute('DELETE FROM members WHERE expires>0 AND expires<?',(time.time(),))
                     clean = time.time()+3600
-                if not self.step():
-                    stop.wait(1)
+                self.wake.clear()
+                if self.step():
+                    delay = .5
+                else:
+                    self.wake.wait(delay)
+                    delay = .5 if self.wake.is_set() else min(2,delay*1.5)
             except Exception:
                 logging.error('Workspace queue unavailable, retrying in five seconds')
                 stop.wait(5)
