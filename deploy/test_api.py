@@ -638,8 +638,10 @@ class ReceiverTest(unittest.TestCase):
         pem.write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,
                                          serialization.NoEncryption())+cert.public_bytes(serialization.Encoding.PEM))
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version=ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(pem)
         client=ssl.create_default_context(cadata=cert.public_bytes(serialization.Encoding.PEM).decode())
+        client.minimum_version=ssl.TLSVersion.TLSv1_2
         received=[]
         secret=secrets.token_hex(16)
         class Receiver(BaseHTTPRequestHandler):

@@ -3,7 +3,7 @@ name: Source security analysis
 on:
   push:
     branches: [main]
-    paths: ['relay/**', '.github/workflows/code-security.yml']
+    paths: ['relay/**', 'deploy/**', 'tests/**', '*.py', '.github/workflows/code-security.yml']
   schedule:
     - cron: '17 3 * * 3'
   workflow_dispatch:
