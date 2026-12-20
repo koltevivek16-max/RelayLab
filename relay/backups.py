@@ -1,4 +1,7 @@
 """Daily encrypted snapshots with read-back verification and bounded storage."""
+from contextlib import closing, contextmanager
+from types import SimpleNamespace
+import sqlite3
 import io
 import logging
 import os
@@ -47,6 +50,46 @@ def daily(queue, destination, now=None):
     return True
 
 
+def verify_saved(queue, destination, now=None):
+    """Rehearse recovery in isolated memory, including on same-day restarts."""
+    from .dispatch import SCHEMA, digest
+    with destination.transaction(False) as db:
+        row = db.execute("""SELECT day,created,archive FROM relay_snapshots
+                            ORDER BY day DESC LIMIT 1""").fetchone()
+    stamp = time.time() if now is None else now
+    if (not row or row['day'] != int(stamp//86400)
+            or int(row['created']//86400) != row['day'] or row['created'] > stamp
+            or len(row['archive']) > MAX_BYTES):
+        raise ValueError('No current snapshot')
+    with closing(sqlite3.connect(':memory:')) as scratch:
+        scratch.execute('PRAGMA foreign_keys=ON')
+        scratch.executescript(SCHEMA)
+
+        @contextmanager
+        def transaction():
+            with scratch:
+                yield scratch
+
+        recovery = SimpleNamespace(store=SimpleNamespace(transaction=transaction), read=queue.read)
+        restore(recovery, io.BytesIO(row['archive']))
+        for target, alert, secret, paused in scratch.execute('SELECT target,alert,secret,paused FROM teams'):
+            if paused != 1:
+                raise ValueError('Unsafe recovery state')
+            queue.read(target)
+            queue.read(secret)
+            if alert:
+                queue.read(alert)
+        for body, expected in scratch.execute('SELECT body,fingerprint FROM jobs'):
+            if digest(queue.read(body)) != expected:
+                raise ValueError('Recovered payload mismatch')
+        for body, in scratch.execute('SELECT body FROM receipts'):
+            queue.read(body)
+        if scratch.execute("""SELECT 1 FROM members WHERE active IS NOT 0
+                              UNION ALL SELECT 1 FROM jobs WHERE state='sending' LIMIT 1""").fetchone():
+            raise ValueError('Unsafe recovered credentials or leases')
+    return row['created']
+
+
 class Scheduler:
     def __init__(self,queue):
         self.queue = queue
@@ -54,6 +97,13 @@ class Scheduler:
         self.destination = None
         self.failed = False
         self.last = None
+
+    def status(self):
+        if self.failed:
+            return 'failed'
+        if self.last is None:
+            return 'pending'
+        return 'verified' if self.last//86400 == time.time()//86400 else 'stale'
 
     def save_local(self):
         prepare(self.queue.store)
@@ -74,7 +124,7 @@ class Scheduler:
                             self.destination = self.queue.store
                     prepare(self.destination)
                     daily(self.queue,self.destination)
-                    self.last = latest(self.destination)
+                    self.last = verify_saved(self.queue,self.destination)
                     self.failed = False
                 except Exception:
                     self.failed = True

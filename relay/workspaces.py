@@ -333,7 +333,7 @@ def install(app, queue, operator, cache, budget):
                LEFT JOIN receipts r ON j.id=r.id AND j.team=r.team WHERE j.team=? AND j.idem=?""",
                (proof,commit)).fetchone()
             backup = app.state.backups
-            status = 'failed' if backup.failed else 'verified' if backup.last else 'pending'
+            status = backup.status()
             return {'commit':commit[:7],**dict(row),'backup':status,
                     'separate_backup':backup.external,
                     'migration_complete':bool(os.getenv('RELAY_PRIMARY_URL'))} if row else {'state':'unavailable'}

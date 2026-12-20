@@ -339,3 +339,39 @@ class Workspaces(unittest.TestCase):
             scheduler.run(stop)
         self.assertTrue(scheduler.failed)
         self.assertIsNotNone(latest(self.db))
+
+
+    def test_recovery_rechecks_existing_archives_without_live_writes(self):
+        from relay.backups import daily, prepare, verify_saved
+        from cryptography.fernet import InvalidToken
+        vault = Store(Path(self.db.path).with_name('rehearsal.sqlite'))
+        prepare(vault)
+        self.push(self.owner)
+        self.q.step()
+        stamp = 20*86400
+        daily(self.q,vault,stamp)
+        self.assertEqual(verify_saved(self.q,vault,stamp+1),stamp)
+        with self.db.transaction(False) as db:
+            self.assertTrue(db.execute("SELECT 1 FROM members WHERE active=1").fetchone())
+            self.assertTrue(db.execute("SELECT 1 FROM teams WHERE paused=0").fetchone())
+        for other in (stamp-1,stamp+86400):
+            with self.assertRaises(ValueError):
+                verify_saved(self.q,vault,other)
+        with vault.transaction() as db:
+            db.execute("UPDATE relay_snapshots SET archive=?",(b'damaged',))
+        self.assertFalse(daily(self.q,vault,stamp+2))
+        with self.assertRaises(InvalidToken):
+            verify_saved(self.q,vault,stamp+2)
+
+    def test_backup_status_expires_at_utc_rollover(self):
+        from relay.backups import Scheduler
+        from unittest.mock import patch
+        scheduler = Scheduler(self.q)
+        self.assertEqual(scheduler.status(),'pending')
+        scheduler.last = 86399
+        with patch('relay.backups.time.time',return_value=86400):
+            self.assertEqual(scheduler.status(),'stale')
+            scheduler.last = 86400
+            self.assertEqual(scheduler.status(),'verified')
+            scheduler.failed = True
+            self.assertEqual(scheduler.status(),'failed')
